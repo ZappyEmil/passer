@@ -4,6 +4,8 @@
 
 Tape a printed sheet next to the post, wall or shelf. Take three or four photos. Draw roughly along what you want to measure. Passer gives each size with a 95 % interval, designs a clamp, plate or hook that tolerates that interval, and hands you a 3MF.
 
+**[Open Passer](https://zappyemil.github.io/passer/)** and try it on the sample photos.
+
 Everything runs in the browser. Photos never leave the device, and it works offline.
 
 *Passer* is Norwegian for "it fits". It is also the word for a drawing compass.
@@ -51,7 +53,7 @@ Passer measures round poles, straight edges, round holes, points and box-shaped 
 
 The strength figure is a hand calculation for a still load on solid plastic. Do not hang anything over a person on the strength of it.
 
-The [method page](method.html) explains the calculation, the evidence and the limits, and is part of the site.
+The [method page](https://zappyemil.github.io/passer/method.html) explains the calculation, the evidence and the limits, and is part of the site.
 
 ## For AI agents and your own CAD
 
