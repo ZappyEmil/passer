@@ -1,7 +1,8 @@
 /** Turns rough finger strokes into sub-pixel observations with an honest spread. */
-import { centre, hitZ, project, type Intrinsics, type Pose } from "./camera";
+import { centre, hitZ, project, toCam, type Intrinsics, type Pose } from "./camera";
 import { decimate, edgeAlong, sample, snapLine, type Gray } from "./image";
 import { add, cross, dot, norm, scale, sub, unit, type Vec2, type Vec3 } from "./linalg";
+import { nearest, localOf, outline, worldOf, type Face } from "./face";
 import type { Feature, Geometry, Obs, Project } from "./model";
 import { geometryOf, intrinsicsOf, poseOf, solve, type Solution } from "./solve";
 
@@ -72,14 +73,14 @@ export function markPoint(img: Gray, p: Vec2): { obs: Obs; snapped: boolean } {
   return ok ? { obs: { pts: [c], sigma: SNAP_SIGMA * u }, snapped: true } : { obs: { pts: [p], sigma: TAP_SIGMA * u }, snapped: false };
 }
 
-/** Round hole on the sheet's surface. `rim` is any point on its edge. */
-export function markHole(img: Gray, K: Intrinsics, q: Pose, c: Vec2, rim: Vec2): { obs: Obs; snapped: boolean } | null {
+/** Round hole or button, `z` above the sheet's surface. `rim` is any point on its edge. */
+export function markHole(img: Gray, K: Intrinsics, q: Pose, c: Vec2, rim: Vec2, z = 0): { obs: Obs; snapped: boolean } | null {
   const u = unitPx(img);
-  const C = hitZ(K, q, c), E = hitZ(K, q, rim);
+  const C = hitZ(K, q, c, z), E = hitZ(K, q, rim, z);
   if (!C || !E) return null;
   let cx = C[0], cy = C[1], r = Math.hypot(E[0] - cx, E[1] - cy);
   if (r < 0.3) return null;
-  const at = (a: number, k: number): Vec2 => project(K, q, [cx + Math.cos(a) * r * k, cy + Math.sin(a) * r * k, 0]);
+  const at = (a: number, k: number): Vec2 => project(K, q, [cx + Math.cos(a) * r * k, cy + Math.sin(a) * r * k, z]);
   const N = 48;
   const gather = (reach: number, pol: number) => {
     const out: { p: Vec2; g: number }[] = [];
@@ -100,7 +101,7 @@ export function markHole(img: Gray, K: Intrinsics, q: Pose, c: Vec2, rim: Vec2):
   const pol = Math.sign(first.reduce((s, h) => s + h.g, 0)) || 1;
   let pts: Vec2[] = [], rms = 0;
   for (const reach of [0.45, 0.3, 0.18, 0.12]) {
-    const P = gather(reach, pol).map((h) => ({ px: h.p, w: hitZ(K, q, h.p)! })).filter((h) => h.w);
+    const P = gather(reach, pol).map((h) => ({ px: h.p, w: hitZ(K, q, h.p, z)! })).filter((h) => h.w);
     if (P.length < N * 0.45) return null;
     let use = P;
     for (let it = 0; it < 5; it++) {
@@ -139,6 +140,69 @@ export function markHole(img: Gray, K: Intrinsics, q: Pose, c: Vec2, rim: Vec2):
   };
 }
 
+/**
+ * A rectangle from its four corners, clockwise. Each side snaps on its own,
+ * away from the corners, which may be rounded. Where the corners then bend off
+ * is looked for along the diagonal, and that gives the rounding.
+ */
+export function markFace(img: Gray, c: Vec2[], reach: number): { obs: Obs; snapped: number } | null {
+  const u = unitPx(img);
+  const fits = c.map((a, i) => {
+    const b = c[(i + 1) % 4], at = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    return markEdge(img, at(0.16), at(0.84), reach);
+  });
+  const meet = (i: number): Vec2 | null => {
+    const p = fits[(i + 3) % 4], q = fits[i];
+    const d: Vec2 = [p.b[0] - p.a[0], p.b[1] - p.a[1]], e: Vec2 = [q.b[0] - q.a[0], q.b[1] - q.a[1]], den = d[0] * e[1] - d[1] * e[0];
+    if (Math.abs(den) < 0.2 * Math.hypot(...d) * Math.hypot(...e)) return null;
+    const t = ((q.a[0] - p.a[0]) * e[1] - (q.a[1] - p.a[1]) * e[0]) / den;
+    return [p.a[0] + d[0] * t, p.a[1] + d[1] * t];
+  };
+  const quad = c.map((_, i) => meet(i));
+  if (quad.some((p) => !p)) return null;
+  const Q = quad as Vec2[], mid: Vec2 = [0, 1].map((k) => Q.reduce((s, p) => s + p[k], 0) / 4) as Vec2;
+  const lines = fits.map((f) => ({ pts: f.obs.pts, sigma: f.obs.sigma }));
+  // which way the brightness steps going in, and by how much, on each side
+  const step = fits.map((f) => {
+    const m: Vec2 = [(f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2], L = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) || 1;
+    let n: Vec2 = [-(f.b[1] - f.a[1]) / L, (f.b[0] - f.a[0]) / L];
+    if ((mid[0] - m[0]) * n[0] + (mid[1] - m[1]) * n[1] < 0) n = [-n[0], -n[1]];
+    return f.snapped ? edgeAlong(img, m, n, 2.5, 0, 3)?.g ?? 0 : 0;
+  });
+  const tips: Vec2[] = [];
+  Q.forEach((p, i) => {
+    const g0 = step[(i + 3) % 4], g1 = step[i];
+    if (g0 * g1 <= 0) return;
+    const a = Q[(i + 3) % 4], b = Q[(i + 1) % 4];
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const d: Vec2 = [(a[0] - p[0]) / la + (b[0] - p[0]) / lb, (a[1] - p[1]) / la + (b[1] - p[1]) / lb], dl = Math.hypot(...d);
+    const hit = firstEdge(img, p, [d[0] / dl, d[1] / dl], 3 * u, Math.min(la, lb) * 0.3, Math.sign(g0), Math.min(Math.abs(g0), Math.abs(g1)) * 0.5);
+    if (hit) tips.push(hit);
+  });
+  if (tips.length >= 2) lines.push({ pts: tips, sigma: 0.8 * u * Math.sqrt(tips.length) });
+  return { obs: { pts: Q, sigma: Math.max(...fits.map((f) => f.obs.sigma)), lines }, snapped: fits.filter((f) => f.snapped && f.inliers > 0.45).length };
+}
+
+/** First clear step of the right sign, walking from `back` px behind p to `ahead` px in front. */
+function firstEdge(img: Gray, p: Vec2, n: Vec2, back: number, ahead: number, sign: number, min: number): Vec2 | null {
+  const at = (t: number) => {
+    let s = 0;
+    for (const k of [-1, 0, 1]) s += sample(img, p[0] + n[0] * t - n[1] * k, p[1] + n[1] * t + n[0] * k) / 3;
+    return s;
+  };
+  const g = (t: number) => ((at(t + 1) + at(t + 0.5) - at(t - 0.5) - at(t - 1)) / 3) * sign;
+  for (let t = -back; t <= ahead; t += 0.5) {
+    const b = g(t);
+    if (b < min || g(t - 0.5) > b || g(t + 0.5) > b) continue;
+    const a = g(t - 0.5), c = g(t + 0.5), den = a - 2 * b + c, off = den < 0 ? (0.25 * (a - c)) / den : 0;
+    return [p[0] + n[0] * (t + off), p[1] + n[1] * (t + off)];
+  }
+  return null;
+}
+
+/** Where a face should appear in a photo, corners clockwise. */
+export const facePixels = (K: Intrinsics, q: Pose, g: Face): Vec2[] => outline(g, 0).map((v) => project(K, q, worldOf(g, v)));
+
 /** Image segments where a solved line-like feature should appear. */
 export function silhouettes(K: Intrinsics, q: Pose, g: Geometry, inset = 0.04): [Vec2, Vec2][] {
   if (g.kind !== "pole" && g.kind !== "edge") return [];
@@ -161,26 +225,34 @@ export function silhouettes(K: Intrinsics, q: Pose, g: Geometry, inset = 0.04): 
 export function spread(s: Solution, ft: Feature, images: Map<string, Gray>): Record<string, Obs> {
   const g = geometryOf(s, ft);
   const out: Record<string, Obs> = {};
-  if (!g || (g.kind !== "pole" && g.kind !== "edge" && g.kind !== "hole")) return out;
+  if (!g || g.kind === "point" || g.kind === "block") return out;
   const K = intrinsicsOf(s.params);
-  for (const c of s.cams) {
-    if (ft.obs[c.id]) continue;
-    const img = images.get(c.id), q = poseOf(s, c.id);
+  for (const cam of s.cams) {
+    if (ft.obs[cam.id]) continue;
+    const img = images.get(cam.id), q = poseOf(s, cam.id);
     if (!img || !q) continue;
     const inside = (p: Vec2) => p[0] > 4 && p[1] > 4 && p[0] < img.w - 5 && p[1] < img.h - 5;
     const reach = 7 * unitPx(img);
     if (g.kind === "hole") {
       const a = project(K, q, g.p), b = project(K, q, [g.p[0] + g.r, g.p[1], g.p[2]]);
       if (!inside(a) || !inside(b) || Math.hypot(a[0] - b[0], a[1] - b[1]) < 3) continue;
-      const m = markHole(img, K, q, a, b);
-      if (m) out[c.id] = { ...m.obs, auto: true };
+      const m = markHole(img, K, q, a, b, g.p[2]);
+      if (m) out[cam.id] = { ...m.obs, auto: true };
+      continue;
+    }
+    if (g.kind === "face") {
+      const c = facePixels(K, q, g);
+      if (!c.every(inside)) continue;
+      const m = markFace(img, c, reach);
+      // a corner that wandered means a side locked on to something else
+      if (m && m.snapped >= 3 && m.obs.pts.every((p, i) => Math.hypot(p[0] - c[i][0], p[1] - c[i][1]) < reach * 1.5)) out[cam.id] = { ...m.obs, auto: true };
       continue;
     }
     const segs = silhouettes(K, q, g).map(([a, b]) => clip(a, b, img));
     if (segs.some((x) => !x)) continue;
     const fits = segs.map((x) => markEdge(img, x![0], x![1], reach));
     if (fits.some((f) => !f.snapped || f.inliers < 0.55)) continue;
-    out[c.id] = {
+    out[cam.id] = {
       pts: fits[0].obs.pts, ...(fits[1] ? { pts2: fits[1].obs.pts } : {}),
       sigma: Math.max(...fits.map((f) => f.obs.sigma)), auto: true,
     };
@@ -213,6 +285,14 @@ export function disagreement(s: Solution, ft: Feature, photo: string): number {
   if (g.kind === "point") {
     const e = project(K, q, g.p);
     return Math.hypot(e[0] - o.pts[0][0], e[1] - o.pts[0][1]) / o.sigma;
+  }
+  if (g.kind === "face") {
+    const off = (o.lines ?? []).map((l) => Math.sqrt(l.pts.reduce((t, x) => {
+      const h = hitZ(K, q, x, g.p[2]);
+      if (!h) return t + 1e4;
+      return t + (nearest(g, localOf(g, h)).d * (K.f / toCam(q, g.p)[2])) ** 2;
+    }, 0) / l.pts.length) / (l.sigma / Math.sqrt(l.pts.length)));
+    return off.sort((a, b) => a - b)[Math.floor(off.length / 2)] ?? 0;
   }
   if (g.kind === "pole" || g.kind === "edge") {
     const ls = silhouettes(K, q, g, 0);

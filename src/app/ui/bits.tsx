@@ -29,8 +29,10 @@ export function useGlide(v: number, ms = 450): number {
   return x;
 }
 
-export const mm = (v: number, u: number) => v.toFixed(u < 0.095 ? 2 : u < 2 ? 1 : 0);
-export const pm = (u: number) => `±${u < 0.095 ? u.toFixed(2) : u < 9.5 ? u.toFixed(1) : u.toFixed(0)}`;
+// through two decimals first, so that the panel and the exported files round the same way
+const r2 = (v: number) => Math.round(v * 100) / 100;
+export const mm = (v: number, u: number) => r2(v).toFixed(u < 0.095 ? 2 : u < 2 ? 1 : 0);
+export const pm = (u: number) => `±${u < 0.095 ? u.toFixed(2) : u < 9.5 ? r2(u).toFixed(1) : u.toFixed(0)}`;
 
 /** Labelled native slider. The filled part follows `--control-value`, which the page keeps in step. */
 export function Slider(p: { label: string; value: number; min: number; max: number; step?: number; unit?: string; note?: string; on: (v: number) => void }) {
@@ -82,7 +84,7 @@ export function Reading(p: { label: string; id?: string; value?: number; placeho
  * doubt, the green bar below is what the part accepts.
  */
 export function Tape({ v, u, window: w, truth }: { v: number; u: number; window?: { lo: number; hi: number; s: number } | null; truth?: number | null }) {
-  const W = 360, H = w ? 108 : 78;
+  const W = 360, H = w ? 116 : 78;
   const need = Math.max(u * 3.2, w ? Math.max(Math.abs(w.hi - v), Math.abs(v - w.lo)) * 1.25 : 0, 1.5);
   const cx = useGlide(v), half = useGlide(need), du = useGlide(u);
   const k = W / (2 * half), X = (q: number) => W / 2 + (q - cx) * k;
@@ -112,7 +114,7 @@ export function Tape({ v, u, window: w, truth }: { v: number; u: number; window?
       {w && (
         <g class="accept">
           <path d={`M${Math.max(2, X(w.lo))} 84v10H${Math.min(W - 2, X(w.hi))}V84`} />
-          <text x={X(w.hi) - Math.max(2, X(w.lo)) > 175 ? Math.max(2, X(w.lo)) + 7 : X(w.hi) < 200 ? X(w.hi) + 7 : Math.max(4, X(w.lo) - 7)} y="89.500" text-anchor={X(w.hi) - Math.max(2, X(w.lo)) > 175 || X(w.hi) < 200 ? "start" : "end"}>part accepts {w.lo.toFixed(1)} to {w.hi.toFixed(1)}</text>
+          <text x={Math.max(92, Math.min(W - 92, (Math.max(2, X(w.lo)) + Math.min(W - 2, X(w.hi))) / 2))} y="110" text-anchor="middle">part accepts {w.lo.toFixed(1)} to {w.hi.toFixed(1)}</text>
         </g>
       )}
     </svg>

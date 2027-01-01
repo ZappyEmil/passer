@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-const only = process.argv[2] && process.argv[2] !== "all" ? [process.argv[2]] : ["pole", "wall", "desk"];
+const only = process.argv[2] && process.argv[2] !== "all" ? [process.argv[2]] : ["pole", "wall", "desk", "display"];
 const samples = Number(process.argv[3] ?? 400);
 const one = process.argv[4] !== undefined ? Number(process.argv[4]) : null;
 const out = process.env.OUT ?? "public/samples";

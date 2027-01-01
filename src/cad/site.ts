@@ -48,7 +48,7 @@ export function options(pr: Project, s: Solution): Option[] {
     });
     out.push({ grip: "saddle", on: [f.id], score: sure ? 0.7 : 0.95, why: "The V-shape centres itself on almost any diameter." });
   }
-  const holes = ok.filter((q) => q.kind === "hole");
+  const holes = ok.filter((q) => q.kind === "hole" && !q.on);
   if (holes.length >= 2)
     out.push({ grip: "plate", on: holes.slice(0, 2).map((h) => h.id), score: 0.92, why: "Two holes are already there. Two screws stop it from turning." });
   else if (holes.length === 1)

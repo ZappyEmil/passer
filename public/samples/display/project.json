@@ -1,0 +1,117 @@
+{
+ "title": "Small display",
+ "story": "Measure it, then print a case with the openings in the right place.",
+ "features": [
+  {
+   "id": "display",
+   "kind": "face",
+   "name": "Display",
+   "hue": 0
+  },
+  {
+   "id": "screen",
+   "kind": "face",
+   "name": "Screen",
+   "hue": 1,
+   "on": "display"
+  },
+  {
+   "id": "button",
+   "kind": "hole",
+   "name": "Button",
+   "hue": 2,
+   "on": "display"
+  }
+ ],
+ "dims": [],
+ "wall": false,
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "strokes": [
+  {
+   "feature": "display",
+   "photo": "1.jpg",
+   "a": [
+    1179,
+    661
+   ],
+   "b": [
+    1418,
+    752
+   ],
+   "c": [
+    1429,
+    947
+   ],
+   "d": [
+    1170,
+    860
+   ]
+  },
+  {
+   "feature": "display",
+   "photo": "3.jpg",
+   "a": [
+    1159,
+    577
+   ],
+   "b": [
+    1508,
+    538
+   ],
+   "c": [
+    1513,
+    816
+   ],
+   "d": [
+    1140,
+    822
+   ]
+  },
+  {
+   "feature": "screen",
+   "photo": "4.jpg",
+   "a": [
+    1221,
+    654
+   ],
+   "b": [
+    1466,
+    878
+   ]
+  },
+  {
+   "feature": "button",
+   "photo": "4.jpg",
+   "a": [
+    1501,
+    863
+   ],
+   "b": [
+    1516,
+    869
+   ]
+  }
+ ],
+ "spec": {
+  "kind": "case",
+  "on": [
+   "display"
+  ]
+ },
+ "truth": {
+  "display": 112.6,
+  "display:h": 84.2,
+  "display:z": 16.4,
+  "display:r": 7.5,
+  "screen": 85.4,
+  "screen:h": 64.2,
+  "button": 9.1,
+  "screen:left": 6.299999999999997,
+  "screen:top": 8.399999999999999,
+  "button:right": 10.099999999999994,
+  "button:bottom": 17.6
+ }
+}

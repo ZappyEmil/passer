@@ -44,18 +44,21 @@ export function checks(pr: Project, s: Solution, spec: Spec, mt: Mounting, part:
   const out: Check[] = [];
   for (const w of part.windows) {
     const isGrip = w.key !== "object";
-    const m = isGrip ? mt.size : null;
+    const m = w.m ?? (isGrip ? mt.size : null);
     const value = m?.value ?? spec.ring.diameter, sg = Math.hypot(m?.sigma ?? 0.15, PRINTER_SIGMA);
     const p = within(w.lo, w.hi, value, sg);
     out.push({
       key: w.key, label: w.label, p, window: { lo: w.lo, hi: w.hi, m: value, s: sg, measured: m?.sigma ?? 0.15 },
-      detail: `Accepts ${w.lo.toFixed(1)} to ${w.hi.toFixed(1)} mm.`,
+      detail: w.key.startsWith("open-") ? `Room for ${w.hi.toFixed(1)} mm of error either way. The position is known to ±${(Z95 * sg).toFixed(1)} mm.`
+        : w.hi > value * 1.4 ? `Accepts ${w.lo.toFixed(1)} mm and up.` : `Accepts ${w.lo.toFixed(1)} to ${w.hi.toFixed(1)} mm.`,
     });
   }
+  // the rest is about parts that stand out from a pole, a wall or an edge
+  if (spec.kind !== "mount" && !["sleeve", "cap", "snap", "rail"].includes(spec.kind)) return out;
   const at = frameM4(mt.frame);
   // wall behind: how close does the part come to z = 0?
   const toWorld = (b: Body) => mul4(at, b.toMount);
-  const wallMatters = pr.wall && !["plate", "pad"].includes(spec.grip);
+  const wallMatters = pr.wall && spec.kind === "mount" && !["plate", "pad"].includes(spec.grip);
   const upright = spec.grip === "clip" && Math.abs(mt.frame.y[2]) > 0.5;
   if (wallMatters && !upright) {
     let near = Infinity;

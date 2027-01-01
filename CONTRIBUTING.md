@@ -22,4 +22,6 @@ That runs the types, the unit tests, the build, the CLI and the browser tests. T
 
 ## Adding a part
 
+**A ready-made part** lives in `src/cad/kits.ts`: what it needs, its sliders, and how it is built. That is all; the app, the command line and the tests pick it up from there, apart from an icon in `src/app/ui/icons.tsx`. Pockets start at the largest size the interval allows, plugs at the smallest, and ribs or springs take up the rest. `tests/kits.test.ts` builds every part at the ends of its sliders.
+
 A grip lives in `src/cad/parts.ts` and its description in `src/cad/spec.ts`. It must state the window of sizes it accepts, so that the fit check can compare it with the interval. It must print without supports, and every body must be one closed solid. `tests/cad.test.ts` checks that for all combinations.

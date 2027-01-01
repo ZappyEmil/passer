@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { centre, project, type Intrinsics, type Pose } from "../../src/core/camera";
 import { add, cross, dot, norm, scale, sub, unit, type Vec2, type Vec3 } from "../../src/core/linalg";
+import { outline, worldOf, type Face } from "../../src/core/face";
 import type { Stroke } from "../../src/core/strokes";
 import type { Spec } from "../../src/cad/spec";
 import type { Feature, Dimension } from "../../src/core/model";
@@ -18,7 +19,10 @@ interface Sample {
   title: string; story: string; features: Omit<Feature, "obs">[]; dims: Dimension[]; spec: Partial<Spec>;
   check: { x: number; y: number }; wall: boolean; strokes: Stroke[]; truth: Record<string, number>;
 }
-const load = (s: string) => JSON.parse(readFileSync(`public/samples/${s}/truth.json`, "utf8")) as { K: Intrinsics; shots: { file: string; pose: Pose }[] };
+const load = (s: string) => JSON.parse(readFileSync(`public/samples/${s}/truth.json`, "utf8")) as {
+  K: Intrinsics; shots: { file: string; pose: Pose }[];
+  truth: { display?: { at: [number, number]; turnDeg: number; w: number; h: number; t: number; r: number; screen: { x: number; y: number; w: number; h: number; r: number }; button: { x: number; y: number; d: number } } };
+};
 const save = (s: string, d: Sample) => writeFileSync(`public/samples/${s}/project.json`, JSON.stringify(d, null, 1));
 
 {
@@ -76,5 +80,31 @@ const save = (s: string, d: Sample) => writeFileSync(`public/samples/${s}/projec
     check: { x: 100, y: 150 }, strokes: [1, 3].flatMap((i) => [line("top", 0, i), line("under", -27.4, i)]),
     spec: { grip: "clip", carry: "hook", on: ["top", "under"], along: 30, reach: 6, load: 0.5, hook: { depth: 44, lip: 14, width: 26 } },
     truth: { thick: 27.4 },
+  });
+}
+{
+  const { K, shots, truth } = load("display"), D = truth.display!;
+  const thing: Face = { kind: "face", p: [...D.at, D.t], w: D.w, h: D.h, a: (D.turnDeg * Math.PI) / 180, r: D.r };
+  const px = (i: number, x: number, y: number, s = 3) => shaky(project(K, shots[i].pose, worldOf(thing, [x, y])), s);
+  const body = [0, 2].map((i): Stroke => {
+    const [a, b, c, d] = outline(thing, 0).map((v) => px(i, v[0], v[1]));
+    return { feature: "display", photo: shots[i].file, a, b, c, d };
+  });
+  const S = D.screen, B = D.button;
+  save("display", {
+    title: "Small display", story: "Measure it, then print a case with the openings in the right place.",
+    features: [
+      { id: "display", kind: "face", name: "Display", hue: 0 }, { id: "screen", kind: "face", name: "Screen", hue: 1, on: "display" },
+      { id: "button", kind: "hole", name: "Button", hue: 2, on: "display" },
+    ],
+    dims: [], wall: false, check: { x: 100, y: 150 },
+    strokes: [
+      ...body,
+      { feature: "screen", photo: shots[3].file, a: px(3, S.x - S.w / 2, S.y + S.h / 2), b: px(3, S.x + S.w / 2, S.y - S.h / 2) },
+      { feature: "button", photo: shots[3].file, a: px(3, B.x, B.y, 1.6), b: px(3, B.x + B.d / 2, B.y, 1) },
+    ],
+    spec: { kind: "case", on: ["display"] } as Partial<Spec>,
+    truth: { display: D.w, "display:h": D.h, "display:z": D.t, "display:r": D.r, screen: S.w, "screen:h": S.h, button: B.d + 0.7,
+      "screen:left": D.w / 2 + S.x - S.w / 2, "screen:top": D.h / 2 - S.y - S.h / 2, "button:right": D.w / 2 - B.x, "button:bottom": D.h / 2 + B.y },
   });
 }

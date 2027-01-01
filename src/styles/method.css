@@ -4,6 +4,7 @@
 .lead p { margin-top: 1.25rem; font-size: 1.25rem; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
 .doc section { margin-top: 3.75rem; }
 .doc h2 { margin-bottom: .75rem; font-size: 1.65rem; font-weight: 750; letter-spacing: -.02em; }
+.doc h3 { margin: 2.25rem 0 .5rem; font-size: 1.2rem; font-weight: 700; }
 .doc p { max-width: 68ch; text-wrap: pretty; } .doc section p + p { margin-top: .9rem; }
 .doc figure { margin: 1.5rem 0 0; }
 .doc figure + p { margin-top: 1.5rem; }
@@ -25,6 +26,6 @@ svg .range { fill: rgb(229 19 125 / .16); stroke: var(--thread); stroke-width: 1
 svg .hit { fill: transparent; } svg .hit:hover { fill: rgb(22 86 77 / .05); }
 .tip-box { position: fixed; z-index: 9; max-width: min(20rem, calc(100vw - 16px)); padding: .5rem .75rem; border-radius: 6px; background: var(--ink); color: #fff; font-size: .9rem; line-height: 1.35; pointer-events: none; }
 details { margin-top: .75rem; } summary { width: fit-content; padding: .4rem 0; color: var(--mat-2); font-weight: 600; cursor: pointer; }
-.scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: .95rem; } th, td { padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; } tbody th { font-weight: 500; white-space: normal; min-width: 9rem; }
-@media (max-width: 560px) { .terms div { grid-template-columns: 1fr; gap: .15rem; } .doc .top .links { display: flex; } }
+.scroll { overflow-x: auto; } .grid-table :is(th, td) { padding-right: .6rem; } .grid-table th { white-space: normal; vertical-align: bottom; } .grid-table tbody th { min-width: 0; vertical-align: top; } .grid-table small { color: var(--ink-2); font-size: inherit; } table { width: 100%; border-collapse: collapse; font-size: .95rem; } th, td { padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; } tbody th { font-weight: 500; white-space: normal; min-width: 9rem; }
+@media (max-width: 560px) { .grid-table { font-size: .85rem; } .terms div { grid-template-columns: 1fr; gap: .15rem; } .doc .top .links { display: flex; } }
 figure svg text { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }

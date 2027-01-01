@@ -18,7 +18,7 @@ export interface Job {
   check?: ScaleCheck;
   /** the surface behind the sheet is solid (default true) */
   wall?: boolean;
-  features: Pick<Feature, "id" | "kind" | "name" | "depth" | "flush" | "reading">[];
+  features: Pick<Feature, "id" | "kind" | "name" | "depth" | "flush" | "reading" | "on" | "soft" | "readings">[];
   distances?: Dimension[];
   strokes: Stroke[];
 }
@@ -26,6 +26,10 @@ export interface Job {
 export function measurePhotos(file: string): { brief: Brief; problems: string[] } {
   const job = JSON.parse(readFileSync(file, "utf8")) as Job;
   if (!Array.isArray(job.photos) || !Array.isArray(job.features) || !Array.isArray(job.strokes)) throw new Error(`${file} needs photos, features and strokes.`);
+  for (const f of job.features) {
+    const host = f.on === undefined ? null : job.features.find((q) => q.id === f.on);
+    if (host === undefined || (host && (host.kind !== "face" || host.on))) throw new Error(`${f.id} is "on" ${f.on}, which is not a thing in this job.`);
+  }
   const images = new Map<string, Gray>();
   const photos = job.photos.map((p): Photo => {
     const buf = readFileSync(resolve(dirname(file), p));

@@ -2,10 +2,10 @@ import "@fontsource-variable/schibsted-grotesk/wght.css";
 import "../styles/app.css";
 import { render } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import { addPhotos, design, openMine, openSample, project, redesign, SAMPLES, source, startNew, tab } from "./state";
+import { addPhotos, design, openMine, openSample, project, redesign, SAMPLES, source, spec, startNew, tab } from "./state";
 import { Icon, Logo } from "./ui/icons";
-import { DesignTab } from "./ui/design";
-import { MakeTab } from "./ui/make";
+import { Numbers } from "./ui/numbers";
+import { Parts } from "./ui/parts";
 import { Measure, PhotoInput } from "./ui/measure";
 import { StageView, theStage, Toast } from "./ui/stageview";
 
@@ -39,7 +39,7 @@ function Header() {
   );
 }
 
-const TABS = [["measure", "Measure"], ["design", "Design"], ["make", "Make"]] as const;
+const TABS = [["measure", "Measure"], ["numbers", "Numbers"], ["parts", "Parts"]] as const;
 function Tabs() {
   const bar = useRef<HTMLDivElement>(null);
   const key = (e: KeyboardEvent) => {
@@ -65,7 +65,7 @@ function App() {
   useEffect(() => {
     const el = panel.current!;
     el.scrollTop = 0;
-    if (t !== "measure" && !design.value) void redesign();
+    void redesign();
     // on a phone the panel flows with the page: bring its top back under the tabs
     const bar = el.previousElementSibling!.getBoundingClientRect(), gap = el.getBoundingClientRect().top - bar.bottom;
     if (gap < -4) scrollBy({ top: gap, behavior: "instant" });
@@ -88,7 +88,7 @@ function App() {
         <div class="side">
           <Tabs />
           <div class="panel" role="tabpanel" aria-labelledby={`tab-${t}`} ref={panel} tabIndex={-1}>
-            {t === "measure" ? <Measure /> : t === "design" ? <DesignTab /> : <MakeTab />}
+            {t === "measure" ? <Measure /> : t === "numbers" ? <Numbers /> : <Parts />}
           </div>
         </div>
       </main>
@@ -101,10 +101,10 @@ const root = document.getElementById("app")!;
 root.textContent = "";
 render(<App />, root);
 const want = location.hash.slice(1);
-void go(want === "mine" || SAMPLES.some((s) => s.id === want) ? want : "pole");
+void go(want === "mine" || SAMPLES.some((s) => s.id === want) ? want : "display");
 addEventListener("hashchange", () => {
   const h = location.hash.slice(1);
   if (h !== source.value && (h === "mine" || SAMPLES.some((s) => s.id === h))) void go(h);
 });
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("./sw.js");
-if (import.meta.env.DEV || location.search.includes("debug")) Object.assign(window, { passer: { project, tab, stage: theStage } });
+if (import.meta.env.DEV || location.search.includes("debug")) Object.assign(window, { passer: { project, tab, spec, design, stage: theStage } });

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { GAUGE_SIGMA } from "../../cad/gauge";
 import { Z95 } from "../../cad/site";
-import type { FeatureKind } from "../../core/model";
+import type { Feature, FeatureKind, Side } from "../../core/model";
+import { restSigma, SIZE_NAMES, sizeKeys } from "../../core/solve";
 import { RECTS, sheetPDF, type TargetKind } from "../../core/target";
 import { work } from "../rpc";
 import {
-  advice, design, edit, ghost, isSample, pickForDistance, problem, project, refresh, remove, say, SAMPLES, select, selected, sizeFor, solution, source,
-  spec, startTool, tool, truth, view,
+  advice, edit, ghost, isSample, keyFor, pickForDistance, problem, project, refresh, remove, say, SAMPLES, select, selected, sizeFor, sizeKey, solution, source,
+  startTool, tool, truth, view, type ToolKind,
 } from "../state";
 import { HUES } from "../stage";
 import { mm, pm, Reading, saveFile, Section, slug, Tape } from "./bits";
@@ -24,7 +25,8 @@ export const SheetButtons = () => (
   </div>
 );
 
-const ICON: Record<FeatureKind, string> = { pole: "pole", edge: "edge", hole: "hole", point: "point", block: "block" };
+const ICON: Record<FeatureKind, string> = { pole: "pole", edge: "edge", hole: "hole", point: "point", block: "block", face: "face" };
+const iconOf = (f: Feature) => (f.kind === "face" && (f.on || f.flush) ? "detail" : ICON[f.kind]);
 
 export function Measure() {
   const pr = project.value, s = solution.value;
@@ -37,7 +39,7 @@ export function Measure() {
         {sample ? <p>{sample.story}</p> : s && !pr.features.length && <p>{s.cams.length === 1 ? "One photo is placed. Add at least one more, from further to the side, to measure things that stick out." : `${s.cams.length} photos are placed. Now pick what you want to measure and draw it in the picture.`}</p>}
       </div>
       {problem.value && <p class="note bad"><Icon n="alert" />{problem.value}</p>}
-      {s && <Focus key={selected.value ?? "none"} />}
+      {s && <Focus key={`${selected.value} ${sizeKey.value}`} />}
       {s && <List />}
       {s && <Add />}
       <Scale />
@@ -58,25 +60,42 @@ function Focus() {
   const it = f ?? d;
   if (!pr.features.length) return null;
   if (!id || !it) return <p class="note">Pick something in the picture or in the list to see how well it is known.</p>;
-  const m = sizeFor(id), real = truth.value?.[id], why = s.failed.get(id);
+  const keys = f ? sizeKeys(f) : [], key = f ? keyFor(f) : null;
+  const m = sizeFor(id), why = s.failed.get(id);
+  const real = truth.value?.[!key || key === keys[0] ? id : `${id}:${key}`];
+  const side = f?.kind === "face" && (key === "w" || key === "h" || (key === "z" && !f.on)) ? (key as Side) : null;
+  const direct = !f || side || key === "d";
+  void [0];
   if (!m) return f ? <NoSize id={id} why={why} /> : null;
   const u = Z95 * m.sigma;
-  const w = spec.value.on.includes(id) || (d && spec.value.on.includes(d.a) && spec.value.on.includes(d.b))
-    ? design.value?.checks.find((c) => c.window && c.key !== "object")?.window : null;
-  const reading = it.reading, t = f ? s.tension.get(f.id) ?? 1 : 1;
+  // a radius this uncertain was never seen
+  const unseen = key === "r" && u >= 3;
+  const reading = side ? f!.readings?.[side] : direct ? it.reading : undefined, t = f ? s.tension.get(f.id) ?? 1 : 1;
+  // how flat the thing and the paper lie on the table is not something a photo shows
+  const lies = f && key === "z" ? (restSigma(f) / m.sigma) ** 2 : 0, left = 1 - lies;
   const parts = [
-    { k: "picking", label: "Finding the edges", v: m.from.picking }, { k: "camera", label: "Camera position", v: m.from.camera }, { k: "sheet", label: "Print scale", v: m.from.sheet },
+    { k: "picking", label: "Finding the edges", v: m.from.picking * left }, { k: "camera", label: "Camera position", v: m.from.camera * left }, { k: "sheet", label: "Print scale", v: m.from.sheet * left },
+    { k: "lies", label: "How flat it lies", v: lies },
   ].filter((q) => q.v > 0.015);
   return (
     <section class="sec focus">
       <div class="row head">
-        <h2><i class="dot" style={{ background: f ? HUES[f.hue % 6] : "var(--ink)" }} />{it.name}{f?.kind === "pole" || f?.kind === "hole" ? " diameter" : ""}</h2>
+        <h2><i class="dot" style={{ background: f ? HUES[f.hue % 6] : "var(--ink)" }} />{it.name}{key ? `, ${SIZE_NAMES[key]}` : ""}</h2>
         {!isSample.value && <button type="button" class="icon-btn" onClick={() => remove(id)} aria-label={`Delete ${it.name}`}><Icon n="trash" /></button>}
       </div>
+      {unseen ? <p class="say">The corners look sharp from here, or too little of them shows. Anything from 0 to {Math.round(u)} mm is possible.</p> : <>
       <p class="big"><span>{mm(m.value, u)}</span> <span class="pm">{pm(u)}</span> <span class="u">mm</span></p>
-      <Tape v={m.value} u={u} window={w} truth={shown ? real : null} />
-      <p class="say">Most likely between <b>{(m.value - u).toFixed(1)}</b> and <b>{(m.value + u).toFixed(1)}</b> mm. In 19 of 20 cases the real size is in there.</p>
-      {real !== undefined && (shown
+      <Tape v={m.value} u={u} truth={shown ? real : null} />
+      <p class="say">Most likely between <b>{(m.value - u).toFixed(1)}</b> and <b>{(m.value + u).toFixed(1)}</b> mm. In 19 of 20 cases the real size is in there.</p></>}
+      {keys.length > 1 && (
+        <div class="sizes" role="group" aria-label={`Sizes of ${it.name}`}>
+          {keys.map((k) => {
+            const q = sizeFor(id, k)!, v = Z95 * q.sigma, blind = k === "r" && v >= 3;
+            return <button type="button" key={k} aria-pressed={k === key} onClick={() => select(id, k)}><span>{SHORT[k] ?? SIZE_NAMES[k]}</span><b>{blind ? "not seen" : <>{mm(q.value, v)} <em>{pm(v)}</em></>}</b></button>;
+          })}
+        </div>
+      )}
+      {real !== undefined && !unseen && (shown
         ? <p class="reveal"><Icon n={Math.abs(real - m.value) <= u ? "check" : "alert"} />Modelled at {real.toFixed(2)} mm. {Math.abs(real - m.value) <= u ? "Inside" : "Outside"} the interval, off by {Math.abs(real - m.value).toFixed(2)} mm.</p>
         : <button type="button" class="btn line" onClick={() => show(true)}>Show the real size</button>)}
       {t > 2.5 && <p class="note bad"><Icon n="alert" />The photos disagree here, so the interval is {t.toFixed(1)} times wider. Delete it and trace it again if you can.</p>}
@@ -101,13 +120,15 @@ function Focus() {
           </ul>
         </div>
       )}
-      <Reading id="reading" label="Read by caliper or gauge" value={reading?.value} placeholder={mm(m.value, u)} cta="Use it"
+      {direct && <Reading id="reading" label="Read by caliper or gauge" value={reading?.value} placeholder={mm(m.value, u)} cta="Use it"
         ok={(v) => v > 0 && v < 5000} bad="Type a size in millimetres, for example 42.4."
         on={(v) => {
           if (v !== undefined && Math.abs(v - m.value) > 4 * m.sigma + 0.3) say(`That is ${Math.abs(v - m.value).toFixed(1)} mm from what the photos say. Check that both measure the same thing.`, "bad");
-          edit(id, { reading: v === undefined ? undefined : { value: v, sigma: 0.05, by: "caliper" } });
-        }} />
-      {f && !isSample.value && <Name id={id} name={f.name} />}
+          const r = v === undefined ? undefined : { value: v, sigma: 0.05, by: "caliper" as const };
+          edit(id, side ? { readings: { ...f!.readings, [side]: r } } : { reading: r });
+        }} />}
+      {f?.kind === "face" && !f.flush && !isSample.value && <label class="check"><input type="checkbox" checked={!!f.soft} onChange={(e) => edit(id, { soft: e.currentTarget.checked || undefined })} /><span>The edges are rounded over<small>The outline is then harder to see, and the interval grows.</small></span></label>}
+      {f && !isSample.value && <Name f={f} />}
     </section>
   );
 }
@@ -137,7 +158,7 @@ function NoSize({ id, why }: { id: string; why?: string }) {
       {why ? (
         <>
           <p class="say">{why}</p>
-          <button type="button" class="btn main" onClick={() => startTool(f.kind, id)}><Icon n={ICON[f.kind]} />Mark it in this photo</button>
+          <button type="button" class="btn main" onClick={() => startTool(f.kind === "face" && (f.on || f.flush) ? "detail" : f.kind, id)}><Icon n={iconOf(f)} />Mark it in this photo</button>
         </>
       ) : f.kind === "block" ? (
         <>
@@ -145,26 +166,30 @@ function NoSize({ id, why }: { id: string; why?: string }) {
           <Reading label="Stands out from the surface" value={f.depth} placeholder="20" cta="Set" ok={(v) => v >= 0 && v < 2000} bad="Type a depth in millimetres, for example 12." on={(v) => edit(id, { depth: v ?? 20 })} />
         </>
       ) : <p class="say">{f.kind === "edge" ? "An edge has a place but no size of its own. Mark a second one, or measure the distance to something else." : "A point has a place but no size. Measure the distance to something else."}</p>}
-      {!isSample.value && <Name id={id} name={f.name} />}
+      {!isSample.value && <Name f={f} />}
     </section>
   );
 }
 
-const Name = ({ id, name }: { id: string; name: string }) => (
-  <label class="name">Name<input value={name} onChange={(e) => edit(id, { name: e.currentTarget.value.trim() || name })} /></label>
+const SHORT: Partial<Record<string, string>> = { left: "from left", right: "from right", top: "from top", bottom: "from bottom" };
+const USUAL = ["Screen", "USB-C port", "Button", "Camera", "Speaker", "Card slot", "Cable", "Vent", "Light", "Plug"];
+const Name = ({ f: { id, name, on } }: { f: Feature }) => (
+  <label class="name">Name<input value={name} list={on ? "usual" : undefined} onChange={(e) => edit(id, { name: e.currentTarget.value.trim() || name })} />
+    {on && <datalist id="usual">{USUAL.map((u) => <option key={u} value={u} />)}</datalist>}
+  </label>
 );
 
 function List() {
   const pr = project.value, s = solution.value!;
   if (!pr.features.length) return null;
-  const row = (id: string, name: string, icon: string, hue: string | null) => {
-    const m = sizeFor(id), pairing = tool.value?.kind === "distance" && hue !== null;
+  const row = (id: string, name: string, icon: string, hue: string | null, f?: Feature) => {
+    const m = f?.kind === "face" ? sizeFor(id, "w") : f ? sizeFor(id, "d") : sizeFor(id), tall = f?.kind === "face" ? sizeFor(id, "h") : null, pairing = tool.value?.kind === "distance" && hue !== null;
     return (
-      <li key={id}>
+      <li key={id} class={f?.on ? "under" : undefined}>
         <button type="button" class="item" aria-pressed={pairing ? tool.value?.kind === "distance" && tool.value.a === id : selected.value === id} onClick={() => (pairing ? pickForDistance(id) : select(id))}>
           <span class="ico" style={hue ? { color: hue } : undefined}><Icon n={icon} /></span>
           <span>{name}</span>
-          <span class="val">{s.failed.has(id) ? "needs another photo" : m ? <>{mm(m.value, Z95 * m.sigma)} <em>{pm(Z95 * m.sigma)}</em></> : ""}</span>
+          <span class="val">{s.failed.has(id) ? "needs another photo" : m && tall ? `${mm(m.value, Z95 * m.sigma)} × ${mm(tall.value, Z95 * tall.sigma)}` : m ? <>{mm(m.value, Z95 * m.sigma)} <em>{pm(Z95 * m.sigma)}</em></> : ""}</span>
         </button>
       </li>
     );
@@ -173,19 +198,21 @@ function List() {
     <Section title="Measured">
       <ul class="items">
         {pr.dims.map((d) => row(d.id, d.name, "distance", null))}
-        {pr.features.map((f) => row(f.id, f.name, ICON[f.kind], HUES[f.hue % 6]))}
+        {pr.features.filter((f) => !f.on).flatMap((f) => [f, ...pr.features.filter((d) => d.on === f.id)]).map((f) => row(f.id, f.name, iconOf(f), HUES[f.hue % 6], f))}
       </ul>
     </Section>
   );
 }
 
-const TOOLS: { k: FeatureKind | "distance"; label: string }[] = [
-  { k: "pole", label: "Pole" }, { k: "edge", label: "Edge" }, { k: "hole", label: "Hole" }, { k: "point", label: "Point" }, { k: "block", label: "Obstacle" }, { k: "distance", label: "Distance" },
+const TOOLS: { k: ToolKind; label: string }[] = [
+  { k: "face", label: "Thing" }, { k: "detail", label: "Detail" }, { k: "hole", label: "Hole" }, { k: "distance", label: "Distance" },
+  { k: "pole", label: "Pole" }, { k: "edge", label: "Edge" }, { k: "point", label: "Point" }, { k: "block", label: "Obstacle" },
 ];
 function Add() {
-  const on = tool.value?.kind, few = project.value.features.length < 2;
+  const t = tool.value, on = t?.kind === "face" && !t.pts ? "detail" : t?.kind, few = project.value.features.length < 2;
   return (
     <Section title={project.value.features.length ? "Measure something else" : "What do you want to measure?"}>
+      {!project.value.features.length && <p class="say">For a gadget or a box, start with Thing and tap its four corners in two photos. Add screens, ports and buttons with Detail.</p>}
       <div class="tools">
         {TOOLS.map((t) => (
           <button type="button" key={t.k} class="tool" aria-pressed={on === t.k} disabled={t.k === "distance" && few} onClick={() => (on === t.k ? (tool.value = null) : startTool(t.k))}>

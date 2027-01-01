@@ -14,15 +14,16 @@ export interface Advice {
   pose?: Pose;
 }
 
-export function advise(pr: Project, s: Solution, ft: Feature, fn: (p: Float64Array) => number, canGauge: boolean): Advice[] {
-  const now = measure(s, fn), out: Advice[] = [];
+export function advise(pr: Project, s: Solution, ft: Feature, fn: (p: Float64Array) => number, canGauge: boolean, canCaliper = true, floor = 0): Advice[] {
+  const raw = measure(s, fn), out: Advice[] = [];
+  const now = { ...raw, sigma: Math.hypot(raw.sigma, floor) }, real = (v: number) => Math.hypot(v, floor);
   if (pr.target === "sheet" && !(pr.check?.x && pr.check?.y)) {
-    const noSheet = now.sigma ** 2 * (1 - now.from.sheet);
+    const noSheet = raw.sigma ** 2 * (1 - raw.from.sheet);
     const left = now.value * (RULER_SIGMA / Math.min(SHEET.checkX, SHEET.checkY));
     out.push({
       kind: "ruler", title: "Check the sheet with a ruler",
       why: "Printers often scale a page by a percent or so. Ten seconds with a ruler settles it.",
-      sigma: Math.min(now.sigma, Math.sqrt(noSheet + left * left)),
+      sigma: Math.min(now.sigma, real(Math.sqrt(noSheet + left * left))),
     });
   }
   const g = geometryOf(s, ft);
@@ -43,10 +44,10 @@ export function advise(pr: Project, s: Solution, ft: Feature, fn: (p: Float64Arr
         const v = sigmaWithExtraView(s, pr, ft, pose, fn);
         if (v !== null && (!best || v < best.s)) best = { s: v, pose };
       }
-    if (best && best.s < now.sigma * 0.93)
-      out.push({ kind: "photo", title: "Take one more photo", why: "The ghost camera in the 3D view marks the spot that helps most.", sigma: best.s, pose: best.pose });
+    if (best && real(best.s) < now.sigma * 0.93)
+      out.push({ kind: "photo", title: "Take one more photo", why: "The ghost camera in the 3D view marks the spot that helps most.", sigma: real(best.s), pose: best.pose });
   }
   if (canGauge) out.push({ kind: "gauge", title: "Print the taper gauge", why: "A few grams. Push it on and read the number where it stops.", sigma: 1 / Math.hypot(1 / now.sigma, 1 / 0.15) });
-  out.push({ kind: "caliper", title: "Use a caliper", why: "One direct reading beats any photo. It also tightens everything else in the scene.", sigma: 1 / Math.hypot(1 / now.sigma, 1 / 0.05) });
+  if (canCaliper) out.push({ kind: "caliper", title: "Use a caliper", why: "One direct reading beats any photo. It also tightens everything else in the scene.", sigma: 1 / Math.hypot(1 / now.sigma, 1 / 0.05) });
   return out.filter((a) => a.sigma < now.sigma * 0.95);
 }

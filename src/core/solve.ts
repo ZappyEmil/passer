@@ -3,16 +3,29 @@
  * One covariance matrix comes out, so each number's interval already contains
  * the lens, the sheet, the picking and how they correlate.
  */
-import { centre, hitZ, normalise, poseFromParams, project, ray, type Intrinsics, type Pose } from "./camera";
+import { centre, hitZ, normalise, poseFromParams, project, ray, toCam, type Intrinsics, type Pose } from "./camera";
+import { faceSeed, localOf, nearest, outline, worldOf } from "./face";
 import {
   add, applyH, cholesky, cholSolve, cross, dot, homography, invertSPD, norm, rotToVec, scale, sub, unit,
   type Mat3, type Vec2, type Vec3,
 } from "./linalg";
-import type { Dimension, Feature, Geometry, Obs, Photo, Project } from "./model";
+import type { Dimension, Feature, Geometry, Obs, Photo, Project, Side } from "./model";
 import { markerCorners, rectCorners, scalePrior } from "./target";
 
 /** How far a "flush" feature may really sit from the sheet plane, mm, 1 sigma. */
 export const FLUSH_SIGMA = 0.5;
+/** How far a detail may sit above or below the face it is on, mm, and how far it may be turned, hundredths of a radian. */
+const ON_Z = 0.6, ON_TURN = 0.5;
+/** An edge that looks sharp still has a small chamfer; a rounded one hides where it ends. mm, 1 sigma. */
+const EDGE_MM = { sharp: 0.15, soft: 0.5 };
+/**
+ * From the height of a front edge to the thickness of the thing. Paper never
+ * lies dead flat, so the sheet rides a little above the table, and the edge a
+ * camera sees sits below the front by the height of its chamfer. Both make a
+ * thing look thinner than it is. mm to add, and how sure that is.
+ */
+const UNDER = { sharp: { add: 0.4, sigma: 0.22 }, soft: { add: 0.75, sigma: 0.45 } };
+const under = (ft: Feature) => UNDER[ft.soft ? "soft" : "sharp"];
 
 interface Block {
   idx: number[];
@@ -318,12 +331,14 @@ function meet(planes: { n: Vec3; o: Vec3 }[]): { p: Vec3; d: Vec3; sin: number }
 
 interface Seen { ph: string; K: Intrinsics; q: Pose; o: Obs; off: number }
 
-function seed(ft: Feature, seen: Seen[]): { v: number[]; base?: Slot["base"] } | string {
-  const flush = ft.flush || ft.kind === "hole" || ft.kind === "block";
+/** `host` is the face this one sits on, as first estimated. */
+function seed(ft: Feature, seen: Seen[], host: { z: number } | null): { v: number[]; base?: Slot["base"] } | string {
+  const flush = ft.flush || !!host || ft.kind === "hole" || ft.kind === "block", z0 = host?.z ?? 0;
   if (!seen.length) return "Not marked in any photo yet.";
+  if (ft.kind === "face") return faceSeed(seen, flush ? z0 : null);
   if (ft.kind === "point") {
     if (flush) {
-      const h = hitZ(seen[0].K, seen[0].q, seen[0].o.pts[0]);
+      const h = hitZ(seen[0].K, seen[0].q, seen[0].o.pts[0], z0);
       return h ? { v: [...h] } : "The mark does not land on the sheet's surface.";
     }
     if (seen.length < 2) return "Mark the same spot in one more photo.";
@@ -342,10 +357,10 @@ function seed(ft: Feature, seen: Seen[]): { v: number[]; base?: Slot["base"] } |
     return { v: [...cholSolve(A, 3, b)] };
   }
   if (ft.kind === "hole") {
-    const P = seen[0].o.pts.map((p) => hitZ(seen[0].K, seen[0].q, p)).filter((p): p is Vec3 => !!p);
+    const P = seen[0].o.pts.map((p) => hitZ(seen[0].K, seen[0].q, p, z0)).filter((p): p is Vec3 => !!p);
     if (P.length < 3) return "The mark does not land on the sheet's surface.";
     const c: Vec2 = [P.reduce((s, p) => s + p[0], 0) / P.length, P.reduce((s, p) => s + p[1], 0) / P.length];
-    return { v: [c[0], c[1], P.reduce((s, p) => s + Math.hypot(p[0] - c[0], p[1] - c[1]), 0) / P.length, 0, 0] };
+    return { v: [c[0], c[1], P.reduce((s, p) => s + Math.hypot(p[0] - c[0], p[1] - c[1]), 0) / P.length, z0, 0] };
   }
   if (ft.kind === "block") {
     // people outline the face they see, which stands `depth` off the surface
@@ -450,6 +465,21 @@ function obsBlocks(ft: Feature, slot: Slot, o: Obs, off: number, cal: number[], 
           });
         },
       }];
+    case "face":
+      // one block per side, so that a side lost in shadow does not drag the others along
+      return (o.lines ?? []).map((l) => ({
+        idx, robust: true, f: (p: Float64Array) => {
+          const K = intrinsicsOf(p), q = poseFromParams(p, off), g = faceAt(p, slot), e0 = p[own[7]];
+          // what is seen is the outline shifted outward by e0, in the plane of the face
+          const seen = { w: g.w + 2 * e0, h: g.h + 2 * e0, r: Math.max(0, p[own[6]] + e0) };
+          return l.pts.map((x) => {
+            const h = hitZ(K, q, x, g.p[2]);
+            if (!h) return 50;
+            const n = nearest(seen, localOf(g, h)), e = project(K, q, worldOf(g, n.at));
+            return (Math.hypot(e[0] - x[0], e[1] - x[1]) * Math.sign(n.d)) / l.sigma;
+          });
+        },
+      }));
     case "block":
       return [{
         idx, robust: true, f: (p) => {
@@ -539,11 +569,17 @@ export function solve(pr: Project): Solution | { error: string; lost: { id: stri
   const vals: number[] = [];
   const fb: Block[] = [];
   const evidence = new Map<string, { blocks: Block[]; dof: number }>();
-  for (const ft of pr.features) {
+  // a face comes before what sits on it
+  for (const ft of [...pr.features].sort((a, b) => +!!a.on - +!!b.on)) {
+    const host = ft.on ? slots.get(ft.on) : undefined;
+    if (ft.on && !host && pr.features.some((f) => f.id === ft.on)) {
+      failed.set(ft.id, "What it sits on is not measured yet.");
+      continue;
+    }
     const seen: Seen[] = cams.filter((c) => ft.obs[c.ph.id]).map((c) => ({
       ph: c.ph.id, K, q: poseFromParams(best!.p, c.off), o: ft.obs[c.ph.id], off: c.off,
     }));
-    const s = seed(ft, seen);
+    const s = seed(ft, seen, host ? { z: vals[host.off - nCam + 5] } : null);
     if (typeof s === "string") {
       failed.set(ft.id, s);
       continue;
@@ -554,17 +590,33 @@ export function solve(pr: Project): Solution | { error: string; lost: { id: stri
     const mine = seen.flatMap((q) => obsBlocks(ft, slot, q.o, q.off, CAL, W / 2000));
     fb.push(...mine);
     // independent facts per photo: a line gives offset and tilt, a ring gives centre and size
-    const per = { point: 2, edge: 2, pole: 4, hole: 3, block: 4 }[ft.kind], free = { point: 3, edge: 4, pole: 5, hole: 3, block: 4 }[ft.kind];
+    const per = { point: 2, edge: 2, pole: 4, hole: 3, block: 4, face: 8 }[ft.kind], free = { point: 3, edge: 4, pole: 5, hole: 3, block: 4, face: 6 }[ft.kind];
     evidence.set(ft.id, { blocks: mine, dof: seen.length * per - free });
     const o = slot.off;
     const zp = (i: number): Block => ({ idx: [i], f: (p) => [p[i] / FLUSH_SIGMA] });
-    if (ft.kind === "hole") fb.push(zp(o + 3));
+    const link = (i: number, j: number, sg: number): Block => ({ idx: [i, j], f: (p) => [(p[i] - p[j]) / sg] });
+    const level = (i: number) => (host ? link(i, host.off + 5, ON_Z) : zp(i));
+    if (ft.kind === "hole") fb.push(level(o + 3));
+    if (ft.kind === "face") {
+      if (host || ft.flush) fb.push(level(o + 5));
+      if (host) fb.push(link(o + 4, host.off + 4, ON_TURN));
+      // rounding is a guess until the corners have been seen; keep it from running away
+      fb.push({ idx: [o + 6], f: (p) => [(p[o + 6] - 2) / 8 + Math.min(0, p[o + 6]) * 4] });
+      const px = K.f / toCam(seen[0].q, [s.v[0], s.v[1], s.v[5]])[2];
+      const sg = Math.hypot((RIM_SIGMA * W) / 2000 / px, EDGE_MM[ft.soft ? "soft" : "sharp"]);
+      fb.push({ idx: [o + 7], f: (p) => [p[o + 7] / sg] });
+      const at = { w: 2, h: 3, z: 5 };
+      for (const [k, rd] of Object.entries(ft.readings ?? {})) {
+        const i = o + at[k as Side], u = k === "z" ? under(ft) : { add: 0, sigma: 0 }, sd = Math.hypot(rd.sigma, u.sigma);
+        fb.push({ idx: [i], f: (p) => [(p[i] + u.add - rd.value) / sd] });
+      }
+    }
     if (ft.kind === "hole" || ft.kind === "pole") {
       const i = o + (ft.kind === "pole" ? 5 : 4);
       fb.push({ idx: [i], f: (p) => [p[i] / RIM_SIGMA] });
     }
     if (ft.kind === "block") fb.push({ idx: [o + 4], f: (p) => [(p[o + 4] - (ft.depth ?? 20)) / 1.5] });
-    if (ft.kind === "point" && ft.flush) fb.push(zp(o + 2));
+    if (ft.kind === "point" && (ft.flush || host)) fb.push(level(o + 2));
     if (ft.kind === "edge" && ft.flush)
       for (const t of slot.base!.span)
         fb.push({
@@ -615,6 +667,11 @@ export function solve(pr: Project): Solution | { error: string; lost: { id: stri
 
 // ---- reading the result ----------------------------------------------------
 
+function faceAt(p: ArrayLike<number>, s: Slot): Extract<Geometry, { kind: "face" }> {
+  const o = s.off;
+  return { kind: "face", p: [p[o], p[o + 1], p[o + 5]], w: p[o + 2], h: p[o + 3], a: p[o + 4] / 100, r: Math.max(0, p[o + 6]) };
+}
+
 export function geometryAt(p: ArrayLike<number>, ft: Feature, s: Slot): Geometry {
   const o = s.off;
   switch (ft.kind) {
@@ -622,6 +679,7 @@ export function geometryAt(p: ArrayLike<number>, ft: Feature, s: Slot): Geometry
     case "edge": return { kind: "edge", ...lineAt(p, s), span: s.base!.span };
     case "hole": return { kind: "hole", p: [p[o], p[o + 1], p[o + 3]], r: p[o + 2] };
     case "point": return { kind: "point", p: [p[o], p[o + 1], p[o + 2]] };
+    case "face": return faceAt(p, s);
     case "block": return {
       kind: "block",
       min: [Math.min(p[o], p[o + 2]), Math.min(p[o + 1], p[o + 3]), 0],
@@ -735,6 +793,13 @@ export function sigmaWithExtraView(
       const a = (i / typical.pts.length) * 2 * Math.PI;
       return project(K, pose, [g.p[0] + g.r * Math.cos(a), g.p[1] + g.r * Math.sin(a), g.p[2]]);
     });
+  } else if (g.kind === "face") {
+    const px = (v: Vec2) => project(K, pose, worldOf(g, v));
+    o.pts = outline(g, 0).map(px);
+    o.lines = o.pts.map((_, i) => {
+      const a = o.pts[i], b = o.pts[(i + 1) % 4];
+      return { sigma: typical.lines?.[i]?.sigma ?? typical.sigma, pts: Array.from({ length: 10 }, (_, k): Vec2 => [a[0] + ((b[0] - a[0]) * (k + 1.5)) / 12, a[1] + ((b[1] - a[1]) * (k + 1.5)) / 12]) };
+    });
   } else if (g.kind === "point") o.pts = [project(K, pose, g.p)];
   else return null;
   if (![...o.pts, ...(o.pts2 ?? [])].every(inFrame)) return null;
@@ -761,11 +826,57 @@ export const geometryOf = (s: Solution, ft: Feature): Geometry | null => {
   const k = s.slots.get(ft.id);
   return k ? geometryAt(s.params, ft, k) : null;
 };
-export const sizeOf = (s: Solution, ft: Feature): Measured | null => {
+/** Everything about one feature that has a number: its own sizes, and where it sits on its face. */
+export type SizeKey = "d" | Side | "r" | "left" | "right" | "top" | "bottom" | "x" | "y";
+export const SIZE_NAMES: Record<SizeKey, string> = {
+  d: "diameter", w: "width", h: "height", z: "thickness", r: "corner radius",
+  left: "from the left", right: "from the right", top: "from the top", bottom: "from the bottom", x: "sideways from the middle", y: "up from the middle",
+};
+
+export function sizeKeys(ft: Feature): SizeKey[] {
+  const place: SizeKey[] = ft.on ? ["left", "right", "top", "bottom"] : [];
+  if (ft.kind === "pole" || ft.kind === "hole") return ["d", ...place];
+  if (ft.kind === "face") return ["w", "h", ...(ft.on || ft.flush ? [] : (["z"] as const)), "r", ...place];
+  return place;
+}
+
+/** What `sizeOf` adds to a thickness because of how things lie on a table, 1 sigma. */
+export const restSigma = (ft: Feature): number => (ft.readings?.z ? 0 : under(ft).sigma);
+
+/** One size as a function of the parameters. Null when it does not exist. */
+export function sizeFn(s: Solution, pr: Project, ft: Feature, key: SizeKey): ((p: ArrayLike<number>) => number) | null {
   const k = s.slots.get(ft.id);
-  if (!k || (ft.kind !== "pole" && ft.kind !== "hole")) return null;
-  const i = k.off + (ft.kind === "pole" ? 4 : 2);
-  return measure(s, (p) => 2 * p[i], s.tension.get(ft.id) ?? 1);
+  if (!k) return null;
+  if (key === "d") {
+    const i = k.off + (ft.kind === "pole" ? 4 : 2);
+    return ft.kind === "pole" || ft.kind === "hole" ? (p) => 2 * p[i] : null;
+  }
+  if (key === "w" || key === "h" || key === "z" || key === "r") {
+    const i = k.off + { w: 2, h: 3, z: 5, r: 6 }[key];
+    return ft.kind === "face" ? (p) => p[i] : null;
+  }
+  const hf = pr.features.find((f) => f.id === ft.on), hk = hf && s.slots.get(hf.id);
+  if (!hk) return null;
+  return (p) => {
+    const H = faceAt(p, hk), g = geometryAt(p, ft, k), c = localOf(H, anchor(g));
+    if (key === "x") return c[0];
+    if (key === "y") return c[1];
+    // to the near side of a rectangle, to the middle of anything round
+    const e = g.kind === "face" ? [g.w / 2, g.h / 2] : [0, 0];
+    return key === "left" ? H.w / 2 + c[0] - e[0] : key === "right" ? H.w / 2 - c[0] - e[0] : key === "top" ? H.h / 2 - c[1] - e[1] : H.h / 2 + c[1] - e[1];
+  };
+}
+
+export const sizeOf = (s: Solution, ft: Feature, key?: SizeKey, pr?: Project): Measured | null => {
+  const k = key ?? (ft.kind === "face" ? "w" : "d");
+  const fn = sizeFn(s, pr ?? ({ features: [ft] } as unknown as Project), ft, k);
+  if (!fn) return null;
+  const m = measure(s, fn, s.tension.get(ft.id) ?? 1);
+  if (k === "r") return { ...m, value: Math.max(0, m.value) };
+  if (k !== "z") return m;
+  // a caliper on the thing itself beats anything the photos can say about its thickness
+  const u = under(ft), rd = ft.readings?.z;
+  return rd ? { ...m, value: rd.value, sigma: rd.sigma } : { ...m, value: m.value + u.add, sigma: Math.hypot(m.sigma, u.sigma) };
 };
 export const dimensionOf = (s: Solution, pr: Project, d: Dimension): Measured | null => {
   const a = pr.features.find((f) => f.id === d.a), b = pr.features.find((f) => f.id === d.b);

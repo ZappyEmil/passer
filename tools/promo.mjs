@@ -9,7 +9,7 @@ const BARE = `.view-tools,.film,.fit,.top,.side{display:none!important}#app,.wor
 async function shot(out, { at, size, js, css, phone }) {
   const p = await b.newPage({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: phone ? 2 : 1, isMobile: !!phone, hasTouch: !!phone });
   await p.goto(`${BASE}#${at}`);
-  await p.waitForSelector(".fit");
+  await p.waitForSelector(".big");
   if (css) await p.addStyleTag({ content: css });
   await p.waitForTimeout(1200);
   if (js) await p.evaluate(js);
@@ -21,12 +21,12 @@ async function shot(out, { at, size, js, css, phone }) {
 const click = (s) => `document.querySelector(${JSON.stringify(s)}).click()`;
 
 await shot("public/img/space.jpg", { at: "pole", size: [1440, 810], css: BARE, js: click(".three") });
-await shot("public/og.jpg", { at: "pole", size: [1200, 630], css: BARE });
-await shot("docs/img/measure.jpg", { at: "pole", size: [1440, 900] });
-await shot("docs/img/space.jpg", { at: "desk", size: [1440, 900], js: `${click(".three")};${click("#tab-design")}` });
-await shot("docs/img/phone-wall.jpg", { at: "wall", size: [390, 844], phone: true });
-await shot("docs/img/phone-make.jpg", { at: "pole", size: [390, 844], phone: true, js: click("#tab-make") });
-await shot("docs/img/phone-desk.jpg", { at: "desk", size: [390, 844], phone: true, js: click("#tab-design") });
+await shot("public/og.jpg", { at: "display", size: [1200, 630], css: BARE });
+await shot("docs/img/measure.jpg", { at: "display", size: [1440, 900] });
+await shot("docs/img/parts.jpg", { at: "display", size: [1440, 900], js: `${click("#tab-parts")};${click(".three")};setTimeout(() => ${click(".yes")}, 1500)` });
+await shot("docs/img/phone-measure.jpg", { at: "wall", size: [390, 844], phone: true });
+await shot("docs/img/phone-numbers.jpg", { at: "display", size: [390, 844], phone: true, js: click("#tab-numbers") });
+await shot("docs/img/phone-parts.jpg", { at: "pole", size: [390, 844], phone: true, js: click("#tab-parts") });
 
 const p = await b.newPage(), icon = readFileSync("public/icon.svg").toString("base64");
 for (const s of [192, 512]) {

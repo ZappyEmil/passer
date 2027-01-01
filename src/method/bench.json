@@ -67,6 +67,120 @@
    }
   }
  ],
+ "gadgets": [
+  {
+   "name": "4 photos, sheet checked",
+   "covered": 0.976,
+   "n": 3200,
+   "refused": 0,
+   "kinds": {
+    "size": {
+     "covered": 0.983,
+     "pm": 0.73
+    },
+    "thickness": {
+     "covered": 0.99,
+     "pm": 0.51
+    },
+    "radius": {
+     "covered": 1,
+     "pm": 1.56
+    },
+    "detail": {
+     "covered": 0.977,
+     "pm": 0.78
+    },
+    "place": {
+     "covered": 0.966,
+     "pm": 0.84
+    }
+   }
+  },
+  {
+   "name": "2 photos",
+   "covered": 0.974,
+   "n": 3200,
+   "refused": 0,
+   "kinds": {
+    "size": {
+     "covered": 0.983,
+     "pm": 0.79
+    },
+    "thickness": {
+     "covered": 0.98,
+     "pm": 0.54
+    },
+    "radius": {
+     "covered": 1,
+     "pm": 1.71
+    },
+    "detail": {
+     "covered": 0.97,
+     "pm": 0.78
+    },
+    "place": {
+     "covered": 0.966,
+     "pm": 0.87
+    }
+   }
+  },
+  {
+   "name": "4 photos, rounded edges",
+   "covered": 0.976,
+   "n": 3200,
+   "refused": 0,
+   "kinds": {
+    "size": {
+     "covered": 0.968,
+     "pm": 2
+    },
+    "thickness": {
+     "covered": 1,
+     "pm": 0.92
+    },
+    "radius": {
+     "covered": 0.998,
+     "pm": 1.6
+    },
+    "detail": {
+     "covered": 0.977,
+     "pm": 0.78
+    },
+    "place": {
+     "covered": 0.969,
+     "pm": 1.25
+    }
+   }
+  },
+  {
+   "name": "4 photos, sheet not checked",
+   "covered": 0.965,
+   "n": 3200,
+   "refused": 0,
+   "kinds": {
+    "size": {
+     "covered": 0.95,
+     "pm": 1.83
+    },
+    "thickness": {
+     "covered": 0.98,
+     "pm": 0.75
+    },
+    "radius": {
+     "covered": 1,
+     "pm": 1.58
+    },
+    "detail": {
+     "covered": 0.962,
+     "pm": 1.09
+    },
+    "place": {
+     "covered": 0.96,
+     "pm": 1.02
+    }
+   }
+  }
+ ],
  "scatter": [
   [
    0.39,
@@ -822,6 +936,83 @@
   }
  ],
  "samples": [
+  {
+   "scene": "Small display",
+   "name": "Display, width",
+   "value": 113.29,
+   "pm": 0.86,
+   "truth": 112.6
+  },
+  {
+   "scene": "Small display",
+   "name": "Display, height",
+   "value": 84.49,
+   "pm": 0.77,
+   "truth": 84.2
+  },
+  {
+   "scene": "Small display",
+   "name": "Display, thickness",
+   "value": 16.21,
+   "pm": 0.55,
+   "truth": 16.4
+  },
+  {
+   "scene": "Small display",
+   "name": "Display, corner radius",
+   "value": 7.08,
+   "pm": 0.84,
+   "truth": 7.5
+  },
+  {
+   "scene": "Small display",
+   "name": "Screen, width",
+   "value": 85.44,
+   "pm": 0.72,
+   "truth": 85.4
+  },
+  {
+   "scene": "Small display",
+   "name": "Screen, height",
+   "value": 63.9,
+   "pm": 0.68,
+   "truth": 64.2
+  },
+  {
+   "scene": "Small display",
+   "name": "Screen, from the left",
+   "value": 6.53,
+   "pm": 0.48,
+   "truth": 6.3
+  },
+  {
+   "scene": "Small display",
+   "name": "Screen, from the top",
+   "value": 8.66,
+   "pm": 0.5,
+   "truth": 8.4
+  },
+  {
+   "scene": "Small display",
+   "name": "Button, diameter",
+   "value": 9.12,
+   "pm": 0.25,
+   "truth": 9.1
+  },
+  {
+   "scene": "Small display",
+   "name": "Button, from the right",
+   "value": 10.25,
+   "pm": 0.37,
+   "truth": 10.1
+  },
+  {
+   "scene": "Small display",
+   "name": "Button, from the bottom",
+   "value": 17.67,
+   "pm": 0.4,
+   "truth": 17.6
+  },
   {
    "scene": "Handrail post",
    "name": "Post",

@@ -9,6 +9,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { centre, distort, normalise, type Intrinsics, type Pose } from "../core/camera";
 import { add, cross, dot, norm, scale, sub, unit, type Vec2, type Vec3 } from "../core/linalg";
+import { outline, worldOf, type Face } from "../core/face";
 import type { Feature, Geometry, Project } from "../core/model";
 import { geometryOf, intrinsicsOf, poseOf, type Solution } from "../core/solve";
 import { sheetArtwork } from "../core/target";
@@ -85,7 +86,7 @@ function photoMaterial(tex: THREE.Texture, w: number, h: number, planar: boolean
 export interface StageEvents {
   stroke: (photo: string, a: Vec2, b: Vec2, reach: number) => void;
   tap: (photo: string, p: Vec2, reach: number) => void;
-  pick: (feature: string | null) => void;
+  pick: (feature: string | null, key: string | null) => void;
   slide: (o: { along: number; up: number; done: boolean }) => void;
   moved: () => void;
 }
@@ -127,7 +128,14 @@ export class Stage {
   magnify = 1;
   along = 0;
   upAt = 0;
-  labels: { id: string; text: string; pm: string }[] = [];
+  /** which size of the selected feature is in focus */
+  key: string | null = null;
+  labels: { id: string; key: string; text: string; pm: string }[] = [];
+  private fronts = new Map<string, HTMLCanvasElement>();
+  /** hides what would lie inside the wall or the table while a photo is shown */
+  private ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshBasicMaterial({ colorWrite: false }));
+  private sunk = 0;
+  private apart = 0;
   dims: { id: string; a: string; b: string }[] = [];
 
   constructor(private host: HTMLElement, private svg: SVGSVGElement, private loupe: HTMLCanvasElement, private on: StageEvents) {
@@ -148,6 +156,9 @@ export class Stage {
     this.sun.shadow.normalBias = 0.6;
     Object.assign(this.sun.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 10, far: 2600 });
     this.scene.add(this.sun, this.sun.target, this.solids, this.clay, this.part, this.alien, this.room, this.ghostRig);
+    this.ground.renderOrder = -6;
+    this.ground.visible = false;
+    this.scene.add(this.ground);
     this.buildRoom();
     this.orbit = this.makeOrbit();
     const c = this.gl.domElement;
@@ -306,7 +317,8 @@ export class Stage {
         const R = poseOf(s, c.id)!.R;
         u = add(u, [-R[3], -R[4], -R[5]]);
       }
-      this.up = Math.abs(u[2]) > Math.abs(u[1]) && u[2] > 0 ? [0, 0, 1] : [0, 1, 0];
+      // people stand over a table and lean in, and face a wall head on
+      this.up = u[2] > 0.35 * norm(u) ? [0, 0, 1] : [0, 1, 0];
     }
     if (this.cam.up.toArray().join() !== this.up.join()) {
       const on = this.orbit.enabled, at = this.orbit.target.clone();
@@ -356,7 +368,7 @@ export class Stage {
       this.clay.add(b);
     };
     const basis = (x: Vec3, y: Vec3, z: Vec3, o: Vec3) => new THREE.Matrix4().set(x[0], y[0], z[0], o[0], x[1], y[1], z[1], o[1], x[2], y[2], z[2], o[2], 0, 0, 0, 1);
-    for (const { g } of this.geo) {
+    for (const { f, g } of this.geo) {
       if (g.kind === "pole") {
         const u = unit(cross(g.d, Math.abs(g.d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
         const L = Math.max(420, (g.span[1] - g.span[0]) * 1.5);
@@ -364,7 +376,30 @@ export class Stage {
       } else if (g.kind === "block") {
         const d = sub(g.max, g.min);
         put(new THREE.BoxGeometry(...d), new THREE.Matrix4().makeTranslation(...scale(add(g.min, g.max), 0.5)));
+      } else if (g.kind === "face") {
+        if (f.on) continue;
+        const shape = new THREE.Shape(outline(g, 10).map((p) => new THREE.Vector2(...p)).reverse());
+        const at = new THREE.Matrix4().makeRotationZ(g.a).setPosition(...g.p);
+        if (!f.flush) {
+          const t = Math.max(0.5, g.p[2]);
+          put(new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -t), at);
+        }
+        const pic = this.fronts.get(f.id), geo = new THREE.ShapeGeometry(shape, 1);
+        if (!pic && !f.flush) continue;
+        const pos = geo.attributes.position, uv = geo.attributes.uv;
+        for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / g.w + 0.5, pos.getY(i) / g.h + 0.5);
+        let map: THREE.Texture | null = null;
+        if (pic) {
+          map = new THREE.CanvasTexture(pic);
+          map.colorSpace = THREE.SRGBColorSpace;
+          map.anisotropy = 8;
+        }
+        const face = new THREE.Mesh(geo, map ? new THREE.MeshBasicMaterial({ map }) : new THREE.MeshBasicMaterial({ color: "#07211d" }));
+        face.matrixAutoUpdate = false;
+        face.matrix.copy(at).multiply(new THREE.Matrix4().makeTranslation(0, 0, f.flush ? 0.6 : 0.05));
+        this.clay.add(face);
       } else if (g.kind === "hole") {
+        if (f.on) continue;
         const disc = new THREE.Mesh(new THREE.CircleGeometry(g.r, 48), new THREE.MeshBasicMaterial({ color: "#07211d" }));
         disc.position.set(g.p[0], g.p[1], 0.6);
         this.clay.add(disc);
@@ -388,7 +423,27 @@ export class Stage {
     }
   }
 
-  setPart(shapes: Shape[] | null) {
+  /** Straightened pictures of the things, to lay on their solids in 3D. */
+  setFronts(m: Map<string, HTMLCanvasElement>) {
+    this.fronts = m;
+    this.setFeatures();
+    this.touch();
+  }
+
+  /** `kit`: a ready-made part. `flat`: the sheet's surface carries on below it, and hides what is under. */
+  setPart(shapes: Shape[] | null, kit = false, flat = kit) {
+    this.sunk = 0;
+    this.kit = kit && !!shapes;
+    this.ground.visible = kit && flat;
+    if (kit && shapes && this.frame?.z[2] === 1) {
+      const low = Math.min(...shapes.map((s) => {
+        let m = Infinity;
+        for (let i = 0; i < s.pos.length; i += 3) m = Math.min(m, s.toMount[2] * s.pos[i] + s.toMount[6] * s.pos[i + 1] + s.toMount[10] * s.pos[i + 2] + s.toMount[14]);
+        return m;
+      }));
+      this.sunk = Math.max(0, -low - this.frame.o[2]);
+    }
+
     this.part.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.part.clear();
     shapes?.forEach((s, i) => {
@@ -399,12 +454,42 @@ export class Stage {
       m.castShadow = m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       m.matrix.fromArray(s.toMount);
+      m.userData.home = m.matrix.clone();
       this.part.add(m);
     });
     this.touch();
   }
 
-  setAlien(a: { pos: Float32Array; nor: Float32Array } | null) {
+  /** Pull the pieces of a part away from each other, along the way they go together. */
+  setApart(mm: number) {
+    this.apart = mm;
+    this.touch();
+  }
+  /** In 3D a part that wraps a thing is lifted onto the mat, and can be taken apart. */
+  private lift(open: number) {
+    const up = open > 0.35 ? this.sunk + (this.apart ? this.apart : 0) : 0;
+    for (const g of [this.clay, this.part]) g.position.z = 0;
+    this.clay.position.z = up;
+    this.partLift = up;
+    this.part.children.forEach((m) => {
+      const home = m.userData.home as THREE.Matrix4, n = this.part.children.length, i = this.part.children.indexOf(m);
+      m.matrix.copy(home);
+      if (n > 1 && this.apart && open > 0.35) m.matrix.premultiply(new THREE.Matrix4().makeTranslation(0, 0, i ? -this.apart * 0.7 : this.apart * 0.7));
+      m.matrixWorldNeedsUpdate = true;
+    });
+    if (this.frame && !this.landing) {
+      this.part.matrix.setPosition(this.frame.o[0], this.frame.o[1], this.frame.o[2] + up);
+      this.part.matrixWorldNeedsUpdate = true;
+    }
+  }
+  private partLift = 0;
+  /** a ready-made part is shown: it gets the picture to itself */
+  private kit = false;
+  get alone() {
+    return this.kit;
+  }
+
+  setAlien(a: { pos: Float32Array; nor: Float32Array; at?: number[] | null } | null) {
     this.alien.clear();
     if (a) {
       const g = new THREE.BufferGeometry();
@@ -412,6 +497,7 @@ export class Stage {
       g.setAttribute("normal", new THREE.BufferAttribute(a.nor, 3));
       const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color: "#7fb4ff", roughness: 0.45 }));
       m.castShadow = m.receiveShadow = true;
+      if (a.at) m.applyMatrix4(new THREE.Matrix4().fromArray(a.at));
       this.alien.add(m);
     }
     this.part.visible = !a;
@@ -547,14 +633,24 @@ export class Stage {
       const f = this.focus();
       const eyes = this.ghostRig.userData.coach?.slice() ?? [...this.shots.values()].filter((s) => s.pose).map((s) => v3(centre(s.pose!)));
       if (this.ghostRig.userData.next) (eyes as THREE.Vector3[]).push(this.ghostRig.userData.next.clone());
+      const box = new THREE.Box3();
+      if (this.kit) {
+        this.lift(1);
+        this.part.updateMatrixWorld(true);
+        box.setFromObject(this.part);
+        box.getCenter(f);
+        eyes.length = 0;
+        if (this.apart) box.expandByVector(new THREE.Vector3(0, 0, 10));
+      }
       // stand back and to one side, far enough to see the thing and where it was photographed from
       const mean = (eyes as THREE.Vector3[]).reduce((t, e) => t.add(e), new THREE.Vector3()).divideScalar(eyes.length || 1);
       const c = eyes.length ? f.clone().lerp(mean, 0.3) : f;
-      const dir = (this.up[2] ? new THREE.Vector3(1.05, -0.62, 0.3) : new THREE.Vector3(0.95, 0.5, 0.85)).normalize();
-      const all = [...eyes, f, ...[[-120, 150, 0], [120, 150, 0], [-120, -150, 0], [120, -150, 0]].map((q) => new THREE.Vector3(...q))];
+      const dir = (this.kit && this.up[2] ? new THREE.Vector3(0.45, -1, 0.85) : this.kit ? new THREE.Vector3(1, 0.4, 0.55) : this.up[2] ? new THREE.Vector3(1.05, -0.62, 0.3) : new THREE.Vector3(0.95, 0.5, 0.85)).normalize();
+      const ends = [box.min, box.max];
+      const all = this.kit ? [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(ends[i & 1].x, ends[(i >> 1) & 1].y, ends[i >> 2].z)) : [...eyes, f, ...[[-120, 150, 0], [120, 150, 0], [-120, -150, 0], [120, -150, 0]].map((q) => new THREE.Vector3(...q))];
       this.cam.up.set(...this.up);
-      let D = 400;
-      for (let i = 0; i < 24; i++, D *= 1.07) {
+      let D = this.kit ? 130 : 400;
+      for (let i = 0; i < 40; i++, D *= 1.07) {
         this.cam.position.copy(c).addScaledVector(dir, D);
         this.cam.lookAt(c);
         this.cam.updateMatrixWorld();
@@ -595,11 +691,12 @@ export class Stage {
     this.touch();
   }
   private landing = 0;
+  private openness = 0;
 
   private tick = () => {
     if (this.landing && this.frame) {
       const k = Math.min(1, (performance.now() - this.landing) / 900), d = 150 * (1 - k) ** 4, f = this.frame;
-      this.part.matrix.setPosition(f.o[0] + f.z[0] * d, f.o[1] + f.z[1] * d, f.o[2] + f.z[2] * d);
+      this.part.matrix.setPosition(f.o[0] + f.z[0] * d, f.o[1] + f.z[1] * d, f.o[2] + f.z[2] * d + this.partLift);
       this.part.matrixWorldNeedsUpdate = true;
       if (k >= 1) this.landing = 0;
       this.need = true;
@@ -630,6 +727,7 @@ export class Stage {
       const x = this.current && this.shots.get(this.current);
       this.lens = x ? this.photoLens(x) : this.orbitLens();
     }
+    this.lift(this.openness);
     const L = this.lens, n = this.cam.near;
     this.cam.position.copy(L.pos);
     this.cam.quaternion.copy(L.quat);
@@ -674,6 +772,9 @@ export class Stage {
       x.quad.matrixWorldNeedsUpdate = x.rim.matrixWorldNeedsUpdate = true;
     }
     const open = 1 - inPhoto;
+    this.openness = open;
+    this.ground.material.colorWrite = false;
+    (this.ground.material as THREE.MeshBasicMaterial).depthWrite = open <= 0.35;
     for (const o of this.room.children as THREE.Mesh[]) {
       if (o.name === "shade") {
         o.visible = inPhoto > 0.5;
@@ -725,14 +826,24 @@ export class Stage {
     const line = (a: Vec2 | null, b: Vec2 | null, cls: string, style = "") => a && b && out.push(`<path class="${cls}" style="${style}" d="M${P(a)}L${P(b)}"/>`);
     const eye: Vec3 = [this.lens.pos.x, this.lens.pos.y, this.lens.pos.z];
     const where = new Map<string, Vec2>();
-    const tag = (id: string, at: Vec2) => {
-      const l = this.labels.find((q) => q.id === id);
+    const tag = (id: string, at: Vec2, key?: string) => {
+      const l = this.labels.find((q) => q.id === id && (key === undefined || q.key === key));
       if (!l) return;
-      const w = 21 + textWidth(l.text + l.pm), sel = this.selected === id;
+      const w = 21 + textWidth(l.text + l.pm), sel = this.selected === id && (key === undefined || this.key === key);
       const x = Math.max(6, Math.min(this.W - w - 6, at[0] + 10)), y = Math.max(58, Math.min(this.H - 16, at[1]));
-      tags.push(`<g class="tag${sel ? " on" : ""}" data-id="${id}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><rect y="-14" width="${w}" height="28" rx="4"/><text x="8" y="5">${l.text}<tspan class="pm" dx="4">${l.pm}</tspan></text></g>`);
+      tags.push(`<g class="tag${sel ? " on" : ""}" data-id="${id}" data-key="${l.key}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><rect y="-14" width="${w}" height="28" rx="4"/><text x="8" y="5">${l.text}<tspan class="pm" dx="4">${l.pm}</tspan></text></g>`);
     };
-    for (const { f, g } of this.geo) {
+    /** dimension line with end ticks */
+    const span = (a: Vec2 | null, b: Vec2 | null) => {
+      if (!a || !b) return null;
+      line(a, b, "dim");
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n: Vec2 = [(-(b[1] - a[1]) / L) * 6, ((b[0] - a[0]) / L) * 6];
+      for (const e of [a, b]) line([e[0] - n[0], e[1] - n[1]], [e[0] + n[0], e[1] + n[1]], "dim");
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Vec2;
+    };
+    const geo = this.kit ? [] : this.geo;
+    const host = this.geo.find((q) => q.f.id === this.geo.find((p) => p.f.id === this.selected)?.f.on);
+    for (const { f, g } of geo) {
       const hue = HUES[f.hue % 6], sel = this.selected === f.id || this.dims.some((d) => d.id === this.selected && (d.a === f.id || d.b === f.id));
       const cls = sel ? "mark sel" : "mark", st = `stroke:${hue}`;
       const u = (this.unsure.get(f.id) ?? 0) * this.magnify;
@@ -778,8 +889,29 @@ export class Stage {
         const c = this.at(g.p);
         if (c && q[0]) {
           where.set(f.id, c);
-          const right = (q as Vec2[]).reduce((m, v) => (v[0] > m[0] ? v : m), c);
-          if (this.selected === f.id) tag(f.id, right);
+          const right = (q.filter(Boolean) as Vec2[]).reduce((m, v) => (v[0] > m[0] ? v : m), c);
+          if (this.selected === f.id && !(f.on && this.key && this.key !== "d")) tag(f.id, right);
+        }
+      } else if (g.kind === "face") {
+        const loop = (grow: number, c: string, s = "") => {
+          const q = outline(g, 8, grow).map((v) => this.at(worldOf(g, v)));
+          if (q.every(Boolean)) out.push(`<path class="${c}" style="${s}" d="M${q.map(P).join("L")}Z"/>`);
+        };
+        loop(0, cls, st);
+        if (sel) for (const e of [-u, u]) if (Math.min(g.w, g.h) / 2 + e > 0.3) loop(e, "doubt");
+        const W = (x: number, y: number) => this.at(worldOf(g, [x, y])), a = g.w / 2, b = g.h / 2, out1 = Math.max(7, Math.min(g.w, g.h) * 0.09);
+        const c = f.on ? W(0, 0) : W(-a, b);
+        if (c) where.set(f.id, c);
+        if (f.on ? this.selected !== f.id || ["left", "right", "top", "bottom"].includes(this.key ?? "") : host) continue;
+        // sizes go beside the outline, on the sides nearest the viewer
+        const sy = f.on || (this.at(worldOf(g, [0, -b]))?.[1] ?? 0) > (this.at(worldOf(g, [0, b]))?.[1] ?? 0) ? -1 : 1;
+        const inn = f.on ? -0.22 : 1, wy = sy * (inn < 0 ? b * 0.5 : b + out1), m = span(W(-a, wy), W(a, wy));
+        if (m) tag(f.id, [m[0] - 30, m[1]], "w");
+        const hx = inn < 0 ? -a * 0.6 : a + out1, h = span(W(hx, -b), W(hx, b));
+        if (h) tag(f.id, h, "h");
+        if (!f.on && !f.flush) {
+          const E = worldOf(g, [-a, sy * (b - Math.min(g.r, b) * 0.3)]), z = span(this.at(E), this.at([E[0], E[1], 0]));
+          if (z) tag(f.id, [z[0] - 104, z[1] + 4], "z");
         }
       } else if (g.kind === "block") {
         const c = (i: number): Vec3 => [i & 1 ? g.max[0] : g.min[0], i & 2 ? g.max[1] : g.min[1], i & 4 ? g.max[2] : g.min[2]];
@@ -794,7 +926,17 @@ export class Stage {
         }
       }
     }
-    for (const d of this.dims) {
+    // from the edge of the thing to what sits on it
+    const near = geo.find((q) => q.f.id === this.selected);
+    if (near && host?.g.kind === "face" && this.key && ["left", "right", "top", "bottom"].includes(this.key)) {
+      const H = host.g as Face, g = near.g, c = Math.cos(H.a), s = Math.sin(H.a), p = g.kind === "block" ? g.min : g.p;
+      const x = (p[0] - H.p[0]) * c + (p[1] - H.p[1]) * s, y = (p[1] - H.p[1]) * c - (p[0] - H.p[0]) * s;
+      const [ex, ey] = g.kind === "face" ? [g.w / 2, g.h / 2] : [0, 0], W = (v: Vec2) => this.at(worldOf(H, v));
+      const k = { left: [[-H.w / 2, y], [x - ex, y]], right: [[x + ex, y], [H.w / 2, y]], top: [[x, H.h / 2], [x, y + ey]], bottom: [[x, y - ey], [x, -H.h / 2]] }[this.key]!;
+      const m = span(W(k[0] as Vec2), W(k[1] as Vec2));
+      if (m) tag(near.f.id, [m[0], m[1] - 20], this.key);
+    }
+    for (const d of this.kit ? [] : this.dims) {
       const A = this.geo.find((q) => q.f.id === d.a)?.g, B = this.geo.find((q) => q.f.id === d.b)?.g;
       if (!A || !B) continue;
       let a: Vec3, b: Vec3;
@@ -824,6 +966,7 @@ export class Stage {
     const x = this.current && this.shots.get(this.current);
     if (x && this.pending) {
       const pts = this.pending.map((p) => this.fromPixel(x, p));
+      if (this.shape === "tap" && pts.length > 1) out.push(`<path class="fresh" d="M${pts.map(P).join("L")}${pts.length > 3 ? "Z" : ""}"/>`);
       if (this.shape === "tap") for (const p of pts) out.push(`<circle class="fresh" cx="${p[0]}" cy="${p[1]}" r="6"/>`);
       else if (pts.length === 2) line(pts[0], pts[1], "fresh");
     }
@@ -945,7 +1088,7 @@ export class Stage {
     if (!g.moved) {
       // pins and labels sit above the canvas visually but let pointers through
       const el = document.elementsFromPoint(e.clientX, e.clientY).map((q) => q.closest("[data-id]")).find(Boolean);
-      this.on.pick(el?.getAttribute("data-id") ?? null);
+      this.on.pick(el?.getAttribute("data-id") ?? null, el?.getAttribute("data-key") ?? null);
     }
   };
 

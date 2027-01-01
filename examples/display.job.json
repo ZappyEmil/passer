@@ -1,0 +1,64 @@
+{
+ "name": "Small display",
+ "photos": [
+  "../public/samples/display/1.jpg",
+  "../public/samples/display/2.jpg",
+  "../public/samples/display/3.jpg",
+  "../public/samples/display/4.jpg"
+ ],
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "wall": false,
+ "features": [
+  {
+   "id": "display",
+   "kind": "face",
+   "name": "Display"
+  },
+  {
+   "id": "screen",
+   "kind": "face",
+   "name": "Screen",
+   "on": "display"
+  },
+  {
+   "id": "button",
+   "kind": "hole",
+   "name": "Button",
+   "on": "display"
+  }
+ ],
+ "distances": [],
+ "strokes": [
+  {
+   "feature": "display",
+   "photo": "../public/samples/display/1.jpg",
+   "a": [1179, 661],
+   "b": [1418, 752],
+   "c": [1429, 947],
+   "d": [1170, 860]
+  },
+  {
+   "feature": "display",
+   "photo": "../public/samples/display/3.jpg",
+   "a": [1159, 577],
+   "b": [1508, 538],
+   "c": [1513, 816],
+   "d": [1140, 822]
+  },
+  {
+   "feature": "screen",
+   "photo": "../public/samples/display/4.jpg",
+   "a": [1221, 654],
+   "b": [1466, 878]
+  },
+  {
+   "feature": "button",
+   "photo": "../public/samples/display/4.jpg",
+   "a": [1501, 863],
+   "b": [1516, 869]
+  }
+ ]
+}

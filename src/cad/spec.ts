@@ -1,4 +1,5 @@
 import type { Vec3 } from "../core/linalg";
+import type { KitKind } from "./kits";
 
 export type GripKind = "clamp" | "saddle" | "plate" | "pad" | "clip";
 export type CarryKind = "hook" | "ring" | "tray" | "mount";
@@ -18,6 +19,10 @@ export const CARRIES: Record<CarryKind, { label: string; blurb: string }> = {
 };
 
 export interface Spec {
+  /** a mount (grip + carrier), or one of the ready-made parts in kits.ts */
+  kind: "mount" | KitKind;
+  /** options of a ready-made part that differ from what suits the measurement */
+  p: Record<string, number>;
   grip: GripKind;
   carry: CarryKind;
   /** feature ids the grip holds on to */
@@ -41,7 +46,7 @@ export interface Spec {
 }
 
 export const DEFAULT_SPEC: Spec = {
-  grip: "clamp", carry: "hook", on: [], along: 0, up: 0, turn: 0, reach: 6,
+  kind: "mount", p: {}, grip: "clamp", carry: "hook", on: [], along: 0, up: 0, turn: 0, reach: 6,
   hook: { depth: 42, lip: 16, width: 20 }, ring: { diameter: 50, open: 0 }, tray: { w: 80, d: 30, h: 40 },
   load: 1, wall: 5, screw: 4,
 };

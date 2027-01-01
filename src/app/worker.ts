@@ -2,15 +2,16 @@
 /** All heavy work: reading photos, solving, building parts. Keeps the page responsive. */
 import wasmUrl from "manifold-3d/manifold.wasm?url";
 import { BufferAttribute, BufferGeometry } from "three";
+import type { Face } from "../core/face";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { makeBrief } from "../cad/brief";
 import { checkPart } from "../cad/check";
 import { parseSTL, plate, to3MF, toSTL } from "../cad/export";
-import { checks, strength, type Check } from "../cad/fit";
+import { assemble, partName, testSlice } from "../cad/assemble";
+import type { Check, strength } from "../cad/fit";
 import { buildGauge } from "../cad/gauge";
 import { loadKernel, type MeshData } from "../cad/kernel";
-import { buildPart, type Body, type Part } from "../cad/parts";
-import { mounting } from "../cad/site";
+import type { Body, Part } from "../cad/parts";
 import type { Spec } from "../cad/spec";
 import { advise } from "../core/advise";
 import { detectMarkers } from "../core/detect";
@@ -19,7 +20,7 @@ import type { Vec2 } from "../core/linalg";
 import { mark, type MarkInput } from "../core/marking";
 import { solveAndSpread } from "../core/mark";
 import type { Feature, Photo, Project } from "../core/model";
-import { distanceBetween, geometryAt, intrinsicsOf, poseOf, type Solution } from "../core/solve";
+import { distanceBetween, geometryAt, intrinsicsOf, poseOf, restSigma, sizeFn, sizeOf, type SizeKey, type Solution } from "../core/solve";
 import { replay, type Stroke } from "../core/strokes";
 import { focal35 } from "./exif";
 
@@ -46,19 +47,9 @@ export interface Design {
   shapes: Shape[];
   part: Omit<Part, "bodies"> & { bodies: Omit<Body, "pos" | "tri" | "toMount">[] };
   checks: Check[];
-  strength: ReturnType<typeof strength>;
+  strength: ReturnType<typeof strength> | null;
   /** grams, at a typical 40 % infill */
   grams: number;
-}
-
-let last: { key: string; part: Part } | null = null;
-function partFor(pr: Project, s: Solution, spec: Spec) {
-  const m = mounting(pr, s, spec);
-  if ("error" in m) return m;
-  const { along: _a, up: _u, turn: _t, load: _l, ...shape } = spec;
-  const key = JSON.stringify([shape, m.input]);
-  if (last?.key !== key) last = { key, part: buildPart(spec, m.input) };
-  return { m, part: last.part };
 }
 
 const api = {
@@ -99,37 +90,39 @@ const api = {
   },
   solve: (pr: Project) => solveAndSpread(pr, images),
   replay: (pr: Project, strokes: Stroke[]) => replay(pr, strokes, images),
-  mark(kind: Feature["kind"], photo: string, s: Solution | null, m: MarkInput, reach: number) {
+  mark(kind: Feature["kind"], photo: string, s: Solution | null, m: MarkInput, reach: number, host: Face | null) {
     const img = images.get(photo)!;
-    return mark(kind, img, s ? intrinsicsOf(s.params) : null, s ? poseOf(s, photo) : null, m, reach);
+    return mark(kind, img, s ? intrinsicsOf(s.params) : null, s ? poseOf(s, photo) : null, m, reach, host);
   },
-  advise(pr: Project, s: Solution, a: string, b: string | null) {
+  advise(pr: Project, s: Solution, a: string, b: string | null, key: SizeKey) {
     const f = pr.features.find((q) => q.id === a)!, ka = s.slots.get(a)!;
     if (!b) {
-      const i = ka.off + (f.kind === "pole" ? 4 : 2);
-      return advise(pr, s, f, (p) => 2 * p[i], f.kind === "pole" || f.kind === "hole");
+      const m = sizeOf(s, f, key, pr)!;
+      // what no photo can settle: how the thing and the sheet lie on the table
+      const floor = key === "z" ? restSigma(f) : 0;
+      return advise(pr, s, f, sizeFn(s, pr, f, key)!, key === "d" || (key === "z" && m.value < 60), ["d", "w", "h", "z"].includes(key), floor);
     }
     const g = pr.features.find((q) => q.id === b)!, kb = s.slots.get(b)!;
     return advise(pr, s, f, (p) => distanceBetween(geometryAt(p, f, ka), geometryAt(p, g, kb)), f.kind === "edge" && g.kind === "edge");
   },
   async design(pr: Project, s: Solution, spec: Spec): Promise<Design | { error: string }> {
     await kernel;
-    const r = partFor(pr, s, spec);
+    const r = assemble(pr, s, spec);
     if ("error" in r) return r;
     const { bodies, ...rest } = r.part;
     return {
       shapes: bodies.map((b) => ({ ...shade(b), toMount: b.toMount, name: b.name })),
       part: { ...rest, bodies: bodies.map(({ name, volume, size }) => ({ name, volume, size })) },
-      checks: checks(pr, s, spec, r.m, r.part), strength: strength(spec, r.part),
+      checks: r.checks, strength: r.strength,
       grams: bodies.reduce((t, b) => t + b.volume, 0) * 1.25e-3 * 0.62,
     };
   },
-  async partFile(pr: Project, s: Solution, spec: Spec, kind: "stl" | "3mf"): Promise<Uint8Array> {
+  async partFile(pr: Project, s: Solution, spec: Spec, kind: "stl" | "3mf", test = false): Promise<Uint8Array> {
     await kernel;
-    const r = partFor(pr, s, spec);
+    const r = assemble(pr, s, spec);
     if ("error" in r) throw new Error(r.error);
-    const b = plate(r.part.bodies);
-    return kind === "stl" ? toSTL(b) : to3MF(b, `${pr.name}: ${spec.grip} and ${spec.carry}`, r.part.windows.map((w) => `${w.label} ${w.lo.toFixed(1)}-${w.hi.toFixed(1)} mm`).join("; "));
+    const b = plate(test ? testSlice(r.part) : r.part.bodies);
+    return kind === "stl" ? toSTL(b) : to3MF(b, `${pr.name}: ${partName(spec)}${test ? " (test slice)" : ""}`, r.part.windows.map((w) => `${w.label} ${w.lo.toFixed(1)}-${w.hi.toFixed(1)} mm`).join("; "));
   },
   async gauge(kind: "outside" | "hole", size: number, u: number) {
     await kernel;
@@ -138,10 +131,11 @@ const api = {
     return { ...info, file: to3MF([{ ...g, name: "Taper gauge" }], "Passer taper gauge", `${info.from}-${info.to} mm`), ...shade({ pos, tri }) };
   },
   brief: (pr: Project, s: Solution) => makeBrief(pr, s),
-  async checkFile(pr: Project, s: Solution, file: Uint8Array) {
+  async checkFile(pr: Project, s: Solution, file: Uint8Array, around?: string) {
     await kernel;
     const mesh = parseSTL(file);
-    return { report: checkPart(makeBrief(pr, s), mesh), ...shade(mesh) };
+    const brief = makeBrief(pr, s), f = brief.things.find((t) => t.id === around)?.frame;
+    return { report: checkPart(brief, mesh, around), ...shade(mesh), at: f ? [...f.x, 0, ...f.y, 0, ...f.z, 0, ...f.origin, 1] : null };
   },
 };
 export type Api = typeof api;

@@ -1,5 +1,6 @@
 /** Geometry-only simulator: draws a phone, a print and a scene, and adds realistic picking noise. */
 import { centre, lookAt, project, type Intrinsics, type Pose } from "../src/core/camera";
+import { outline, worldOf, type Face } from "../src/core/face";
 import { add, cross, dot, norm, scale, sub, unit, type Vec2, type Vec3 } from "../src/core/linalg";
 import type { Feature, Obs, Photo, Project } from "../src/core/model";
 import { markerCorners, RULER_SIGMA, SHEET, UNCHECKED_SIGMA } from "../src/core/target";
@@ -110,4 +111,57 @@ export function simulate(R: Rng, o: SimOpts = {}) {
     ...(checked ? { check: { x: SHEET.checkX * s[0] + R.n() * RULER_SIGMA, y: SHEET.checkY * s[1] + R.n() * RULER_SIGMA } } : {}),
   };
   return { project: project_, truth, K, poses, s };
+}
+
+/** Puts a thing with a screen and a button on the table, beside the sheet, and marks it in every photo. */
+export function addThing(S: ReturnType<typeof simulate>, R: Rng, o: { soft?: boolean; pick?: number; detailPhotos?: number } = {}) {
+  const { soft = false, pick = 0.35, detailPhotos = 1 } = o;
+  const thing: Face = { kind: "face", p: [R.r(-20, 20), R.r(-215, -175), R.r(6, 40)], w: R.r(60, 170), h: R.r(40, 75), a: R.r(-0.5, 0.5), r: R.r(0, 9) };
+  const at = (x: number, y: number, a = 0): Pick<Face, "p" | "a"> => {
+    const p = worldOf(thing, [x, y]);
+    return { p: [p[0], p[1], p[2] + R.n() * 0.6], a: thing.a + a };
+  };
+  const screen: Face = { kind: "face", ...at(R.r(-6, 6), R.r(-3, 3), R.n() * 0.004), w: thing.w * 0.6, h: thing.h * 0.55, r: R.r(0, 1) };
+  const button = { ...at(thing.w * 0.4, -thing.h * 0.3), r: R.r(2, 4) };
+  const ids = S.project.photos.map((p) => p.id);
+  const face = (g: Face, on?: string): Feature => {
+    const mm = R.n() * (soft && !on ? 0.5 : 0.1), rim = R.n() * 0.15, obs: Record<string, Obs> = {};
+    ids.slice(0, on ? detailPhotos : undefined).forEach((id, k) => {
+      const q = S.poses[k], M = 10, px = (v: Vec2) => project(S.K, q, worldOf(g, v));
+      const c = outline({ w: g.w + 2 * mm, h: g.h + 2 * mm, r: g.r }, 0), mid = px([0, 0]);
+      const out = (p: Vec2, e: number): Vec2 => {
+        const d = Math.hypot(p[0] - mid[0], p[1] - mid[1]);
+        return [p[0] + ((p[0] - mid[0]) / d) * e, p[1] + ((p[1] - mid[1]) / d) * e];
+      };
+      const lines = c.map((a, i) => {
+        const b = c[(i + 1) % 4], e = R.n() * pick + rim, f = R.n() * pick * 0.7;
+        const A = px(a), B = px(b), L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = (B[1] - A[1]) / L, ny = -(B[0] - A[0]) / L;
+        const sgn = (A[0] - mid[0]) * nx + (A[1] - mid[1]) * ny > 0 ? 1 : -1;
+        return {
+          sigma: pick * Math.sqrt(M), pts: Array.from({ length: M }, (_, j): Vec2 => {
+            const t = 0.16 + (0.68 * (j + 0.5)) / M, p = px([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            const s = (e + f * (t - 0.5) * 2 + R.n() * 0.1) * sgn;
+            return [p[0] + nx * s, p[1] + ny * s];
+          }),
+        };
+      });
+      const arc = outline({ w: g.w + 2 * mm, h: g.h + 2 * mm, r: g.r + mm }, 2);
+      const tips = g.r + mm > 0.02 ? [1, 4, 7, 10].map((i) => out(px(arc[i]), R.n() * 0.5 + rim)) : c.map((v) => out(px(v), R.n() * 0.5 + rim));
+      obs[id] = { pts: c.map(px), sigma: pick * Math.sqrt(M), lines: [...lines, { pts: tips, sigma: 1.6 }] };
+    });
+    return { id: on ? "screen" : "thing", kind: "face", name: on ? "screen" : "thing", hue: 0, obs, ...(on ? { on } : {}), ...(soft && !on ? { soft } : {}) };
+  };
+  const ring: Record<string, Obs> = {};
+  ids.slice(0, detailPhotos).forEach((id, k) => {
+    const n = 16, e = [0, 0, 0].map(() => R.n() * pick * 0.7);
+    ring[id] = {
+      sigma: pick * Math.sqrt(n) * 0.7,
+      pts: Array.from({ length: n }, (_, j) => {
+        const t = (j / n) * 2 * Math.PI, p = project(S.K, S.poses[k], [button.p[0] + button.r * Math.cos(t), button.p[1] + button.r * Math.sin(t), button.p[2]]);
+        return [p[0] + e[0] + e[2] * Math.cos(t) + R.n() * 0.1, p[1] + e[1] - e[2] * Math.sin(t) + R.n() * 0.1] as Vec2;
+      }),
+    };
+  });
+  const features: Feature[] = [face(thing), face(screen, "thing"), { id: "button", kind: "hole", name: "button", hue: 0, on: "thing", obs: ring }];
+  return { project: { ...S.project, features }, thing, screen, button };
 }

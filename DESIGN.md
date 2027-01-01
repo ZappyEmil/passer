@@ -14,6 +14,10 @@ The look comes from the workbench: cutting mat, steel tape, taped paper. Two col
 
 **Signature:** the steel tape. The mark is the likeliest size, the pink band is the interval, the green bracket is what the part accepts. If the band is inside the bracket, it fits. No legend is needed.
 
+**Drawings:** black for the thing, mat green for what sits on it, yellow behind the size in focus, in the photo and on the drawing alike. Sizes stand outside the outline where there is room.
+
+**Parts:** a ready-made part gets the picture to itself. The labels step aside, and the 3D view moves in close.
+
 **Layout:** the picture is the workspace and gets the room. On a phone it stays on top while the controls scroll under it.
 
 **Motion:** the camera flies between the photo and the 3D view, because the trip explains that they are the same place. New parts slide in from the side they are mounted from. With reduced motion, both are instant.

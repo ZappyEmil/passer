@@ -2,12 +2,13 @@
 
 ## Rendered scenes (`public/samples`)
 
-The three sample scenes are **not photographs**. They are path-traced from 3D models whose sizes are known exactly, which is what makes them useful: the answer can be checked.
+The four sample scenes are **not photographs**. They are path-traced from 3D models whose sizes are known exactly, which is what makes them useful: the answer can be checked.
 
 `tools/fixtures/scenes.ts` builds each scene, with the real Passer sheet as a texture, and renders it with `three-gpu-pathtracer`. Each picture then gets what a phone would add: lens distortion, a slightly off-centre lens, darker corners, sensor noise, a contrast curve and JPEG compression. `truth.json` beside the photos holds the modelled sizes and camera poses. The solver never sees it. `project.json` repeats the sizes for the *Show the real size* button.
 
 | Scene | Known sizes |
 |---|---|
+| `display` | gadget 112.6 × 84.2 × 16.4 mm, corner radius 7.5 mm; screen 85.4 × 64.2 mm; button opening 9.1 mm |
 | `pole` | steel post, 42.4 mm |
 | `wall` | two 8.2 mm holes, 92.442 mm apart |
 | `desk` | table top, 27.4 mm |

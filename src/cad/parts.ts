@@ -5,70 +5,12 @@
  * nothing here needs support material. `toMount` turns them into the mount
  * frame: x right, y up (or along the pole), z away from what it is fixed to.
  */
-import { arena, K, toMesh, type CrossSection, type Manifold, type MeshData } from "./kernel";
-import { mul4, shift, type M4 } from "./mat4";
+import { arena, type Manifold } from "./kernel";
+import { mul4, shift } from "./mat4";
+import { across, bodyOf, circle, fill, M, poly, rect, rodY, round, SIDE, slab, STAND, type Part, Q } from "./shapes";
 import type { GripInput, Spec } from "./spec";
 
-/** standing print: outward is +Y, up is +Z */
-const STAND: M4 = [-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
-/** printed on its side: outward is +X, up is +Y */
-const SIDE: M4 = [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1];
-
-export interface Body extends MeshData {
-  name: string;
-  toMount: M4;
-  volume: number;
-  size: [number, number, number];
-}
-
-/** One thing that has to match reality for the part to fit. */
-export interface Window {
-  key: string;
-  label: string;
-  /** real sizes the part accepts */
-  lo: number;
-  hi: number;
-}
-
-export interface Part {
-  bodies: Body[];
-  windows: Window[];
-  hardware: string[];
-  notes: string[];
-  /** lever arm of the load, mm, and bending section modulus at the root, mm^3 */
-  arm: number;
-  section: number;
-}
-
-const Q = { minAngle: 3, minEdgeLength: 0.35 };
-const LAYER = 0.2;
-const CHAMFER = 4;
-
-const M = () => K().Manifold;
-const S = () => K().CrossSection;
-const circle = (r: number, x = 0, y = 0) => S().circle(r, Q).translate(x, y);
-const rect = (x0: number, y0: number, x1: number, y1: number) => S().square([x1 - x0, y1 - y0]).translate(x0, y0);
-const poly = (p: [number, number][]) => S().evenOdd([p]);
-const round = (c: CrossSection, r: number) => c.offset(-r, "Round", 2, Q).offset(r, "Round", 2, Q);
-const fill = (c: CrossSection, r: number) => c.offset(r, "Round", 2, Q).offset(-r, "Round", 2, Q);
-
-/** Extrude with bed and top edges broken by a chamfer stepped at layer height. */
-function slab(c: CrossSection, h: number, steps = CHAMFER): Manifold {
-  const out = [c.extrude(h - 2 * steps * LAYER).translate(0, 0, steps * LAYER)];
-  for (let i = 0; i < steps; i++) {
-    const s = c.offset(-(steps - i) * LAYER * 0.8, "Round", 2, Q);
-    if (s.isEmpty()) continue;
-    const e = s.extrude(LAYER + 0.01);
-    out.push(e.translate(0, 0, i * LAYER), e.translate(0, 0, h - (i + 1) * LAYER - 0.01));
-  }
-  return M().union(out);
-}
-/** Profile in (Y, Z), extruded across X and centred. */
-const across = (c: CrossSection, w: number) =>
-  slab(c, w).translate(0, 0, -w / 2).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
-/** Cylinder along Y from y0 to y1. */
-const rodY = (r0: number, r1: number, x: number, y0: number, y1: number, z: number, q: number | typeof Q = Q) =>
-  M().cylinder(y1 - y0, r0, r1, q).rotate(-90, 0, 0).translate(x, y0, z);
+export type { Body, Part, Window } from "./shapes";
 
 const M4_BOLT = { hole: 4.4, head: 8, headH: 4.2, nut: 7.25, nutH: 3.5 };
 const hex = (af: number) => af / Math.sqrt(3);
@@ -274,16 +216,6 @@ function edgeClip(s: Spec, g: GripInput, part: Part): Manifold {
   return M().difference([body, ...cuts]);
 }
 
-const bodyOf = (name: string, s: Manifold, toMount: M4): Body => {
-  const b = s.boundingBox();
-  const m = s.translate(-(b.min[0] + b.max[0]) / 2, -(b.min[1] + b.max[1]) / 2, -b.min[2]);
-  return {
-    name, ...toMesh(m), volume: s.volume(),
-    size: [0, 1, 2].map((i) => b.max[i] - b.min[i]) as Body["size"],
-    toMount: mul4(toMount, shift((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.min[2])),
-  };
-};
-
 export function buildPart(s: Spec, g: GripInput): Part {
   return arena(() => {
     const part: Part = { bodies: [], windows: [], hardware: [], notes: [], arm: 0, section: 1 };
@@ -291,6 +223,7 @@ export function buildPart(s: Spec, g: GripInput): Part {
       const c = edgeClip(s, g, part);
       const w = Math.max(20, s.hook.width);
       part.bodies.push(bodyOf("Edge clamp", c, mul4(SIDE, shift(0, 0, -w / 2))));
+      part.test = [{ body: 0, from: 0, to: 5 }];
       return part;
     }
     const r = s.grip === "clamp" ? clamp(s, g, part) : s.grip === "saddle" ? saddle(s, g, part) : backplate(s, g, part);
@@ -298,6 +231,7 @@ export function buildPart(s: Spec, g: GripInput): Part {
     const place = mul4(shift(0, r.y0, 0), STAND);
     part.bodies.push(bodyOf(s.grip === "clamp" ? "Front half" : "Part", M().difference([main, ...r.cuts]), place));
     for (const e of r.extra) part.bodies.push(bodyOf(e.name, e.s, place));
+    if (s.grip === "clamp" || s.grip === "saddle") part.test = part.bodies.map((_, body) => ({ body, from: 0, to: 5 }));
     return part;
   });
 }

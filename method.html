@@ -33,7 +33,7 @@
 
     <section>
       <h2>Where the doubt comes from</h2>
-      <p>The same calculation says how much each number could move before the photos would object. That gives an interval that should hold the real size in 19 of 20 cases. Passer splits the doubt in three:</p>
+      <p>The same calculation says how much each number could move before the photos would object. That gives an interval that should hold the real size in 19 of 20 cases. Passer splits the doubt by where it comes from:</p>
       <dl class="terms">
         <div><dt>Print scale</dt><dd>Printers shrink pages. Until you check the sheet with a ruler, every size carries about ±2.4 %.</dd></div>
         <div><dt>Camera position</dt><dd>Small errors in where the phone was. Photos from further apart help.</dd></div>
@@ -46,6 +46,9 @@
       <h2>Does “19 of 20” hold?</h2>
       <p>We simulated hundreds of phones, sheets and scenes with known sizes, measured them, and counted how often the real size was inside the interval. It should be at least 95 %. It lands a little above, because the allowance for round outlines is not part of the simulation.</p>
       <figure data-chart="coverage"></figure>
+      <h3>Things with a screen and a button</h3>
+      <p>A thing is measured from the outline of its front. Its thickness needs one more step: the paper lies a little above the table, and the edge a camera sees sits a little below the front. Together they hide about 0.4 mm, or 0.75 mm when the edges are rounded over. Passer adds that, and widens the interval because it is an assumption and not something the photos show.</p>
+      <figure data-chart="gadgets"></figure>
     </section>
 
     <section>
@@ -56,7 +59,7 @@
 
     <section>
       <h2>Against known sizes</h2>
-      <p>The three sample scenes are rendered from 3D models with exact sizes, then given lens distortion, noise and JPEG compression. They go through the same code as your photos.</p>
+      <p>The four sample scenes are rendered from 3D models with exact sizes, then given lens distortion, noise and JPEG compression. They go through the same code as your photos.</p>
       <figure data-chart="samples"></figure>
       <p id="real"></p>
     </section>
@@ -71,7 +74,8 @@
       <ul class="limits">
         <li><b>The sheet must lie flat.</b> A curled corner bends every measurement. Tape all four.</li>
         <li><b>Stay close.</b> Sizes are best within a sheet’s width of the paper. Two metres away, expect several times the doubt.</li>
-        <li><b>It measures straight edges, round poles, round holes, points and boxes.</b> Free-form shapes need a scanner.</li>
+        <li><b>It measures flat-fronted things, round poles, round holes, straight edges and points.</b> A front has to lie parallel to the sheet. Free-form shapes need a scanner.</li>
+        <li><b>It sees the front and the thickness, not the sides and the back.</b> Ports on a side need their own photo with the sheet next to that side.</li>
         <li><b>It does not see what is in the wall.</b> No pipes, no cables, no studs. Check before you drill.</li>
         <li><b>The strength figure is a hand calculation</b> for a still load on a solid print. Do not hang anything over a person on the strength of it.</li>
       </ul>
@@ -79,9 +83,10 @@
 
     <section>
       <h2>For AI agents and your own CAD</h2>
-      <p>The site brief holds every measured feature in one coordinate frame, each with its interval, plus what is solid and where a part could attach. It comes as Markdown, JSON and OpenSCAD.</p>
+      <p>The site brief holds every measured feature in one coordinate frame, each with its interval, plus what is solid and where a part could attach. It comes as Markdown, JSON and OpenSCAD. Sizes also come as a drawing, DXF, Python, JavaScript and a spreadsheet.</p>
       <p>An agent can also run the same engine from the command line or over MCP. It can look at the photos, give rough strokes in pixels, get sizes back, make a part, and check any STL against the measurements. The check tries the smallest, the likely and the largest size the photos allow, and reports <em>clear</em>, <em>touches in the worst case</em> or <em>collides</em>.</p>
 <pre><code>passer measure job.json -o brief.json     # photos in, sizes with intervals out
+passer make brief.json --part case -o case.3mf
 passer make brief.json --grip clamp --carry hook -o clamp.3mf
 passer check part.stl brief.json          # will it hit anything?
 passer mcp                                # the same, as MCP tools</code></pre>

@@ -1,6 +1,7 @@
 /** Check any STL against a brief: does it collide, and does that depend on which end of the interval is true? */
 import { cross, scale, sub, unit, type Vec3 } from "../core/linalg";
-import type { Brief, BriefFeature } from "./brief";
+import { outline } from "../core/face";
+import type { Axes, Brief, BriefFeature, BriefThing } from "./brief";
 import { arena, fromMesh, K, type Manifold, type MeshData } from "./kernel";
 
 /** how deep a part may press into a surface it rests on, mm */
@@ -42,12 +43,25 @@ function solidOf(f: BriefFeature, grow: number): Manifold | null {
   return null;
 }
 
-export function checkPart(brief: Brief, mesh: MeshData): Report {
+const into = (f: Axes) => [...f.x, 0, ...f.y, 0, ...f.z, 0, ...f.origin, 1] as never;
+
+/** A thing at one end of its interval. Its front stays put, doubt about the thickness goes backwards. */
+function thingSolid(t: BriefThing, k: number): Manifold {
+  const w = t.width.value + k * t.width.plusMinus - 2 * REST, h = t.height.value + k * t.height.plusMinus - 2 * REST, z = t.thickness!.value + k * t.thickness!.plusMinus;
+  const r = t.cornerRadius ? t.cornerRadius.value - k * t.cornerRadius.plusMinus : 0;
+  return new (K().CrossSection)([outline({ w, h, r }, 12).reverse()]).extrude(z - 2 * REST).translate(0, 0, REST - z).transform(into(t.frame));
+}
+
+/** `around`: id of the thing in whose own coordinates the mesh is drawn. Without it, the site's. */
+export function checkPart(brief: Brief, mesh: MeshData, around?: string): Report {
+  const host = around === undefined ? null : brief.things?.find((t) => t.id === around);
+  if (host === undefined) throw new Error(`The brief has no thing called ${around}.`);
   return arena(() => {
     const { Manifold: M } = K();
     let part: Manifold;
     try {
       part = fromMesh(mesh);
+      if (host) part = part.transform(into(host.frame));
       if (part.volume() <= 0) throw new Error("inside out");
     } catch {
       return {
@@ -71,6 +85,7 @@ export function checkPart(brief: Brief, mesh: MeshData): Report {
       const pos = Math.max(f.positionPlusMinus[0], f.positionPlusMinus[2]);
       judge(f.name, (g) => solidOf(f, g), f.kind === "pole" ? f.diameter!.plusMinus / 2 : Math.max(pos, 0.3));
     }
+    for (const t of brief.things ?? []) if (t.role === "thing") judge(t.name, (k) => thingSolid(t, Math.sign(k)), Math.max(t.width.plusMinus, t.height.plusMinus));
     // resting against a surface is what mounts do, so touching it is fine
     if (brief.solid.wall) judge("the surface behind", () => M.cube([4000, 4000, 400]).translate(-2000, -2000, -400 - REST), 0);
     for (const b of brief.solid.slabs) {

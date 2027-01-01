@@ -1,6 +1,6 @@
 {
   "name": "passer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Measure real things from phone photos, with honest uncertainty, and turn them into 3D-printable parts that fit.",
   "type": "module",
   "license": "MIT",

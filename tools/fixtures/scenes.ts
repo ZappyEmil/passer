@@ -239,6 +239,107 @@ export const SCENES: Record<string, Scene> = {
   },
 };
 
+/** Everything about the small display in the "display" scene. Screen and button are given from its middle. */
+const DISPLAY = {
+  at: [186, -14] as [number, number], turnDeg: -7, w: 112.6, h: 84.2, t: 16.4, r: 7.5,
+  screen: { x: -7.3, y: 1.6, w: 85.4, h: 64.2, r: 1.2 }, button: { x: 46.2, y: -24.5, d: 8.4 }, // in an opening 0.35 mm larger all round
+};
+
+const rounded = (w: number, h: number, r: number, x = 0, y = 0) => {
+  const s = new THREE.Shape(), a = w / 2, b = h / 2;
+  s.moveTo((x - a + r) * U, (y - b) * U);
+  s.lineTo((x + a - r) * U, (y - b) * U);
+  s.absarc((x + a - r) * U, (y - b + r) * U, r * U, -Math.PI / 2, 0, false);
+  s.lineTo((x + a) * U, (y + b - r) * U);
+  s.absarc((x + a - r) * U, (y + b - r) * U, r * U, 0, Math.PI / 2, false);
+  s.lineTo((x - a + r) * U, (y + b) * U);
+  s.absarc((x - a + r) * U, (y + b - r) * U, r * U, Math.PI / 2, Math.PI, false);
+  s.lineTo((x - a) * U, (y - b + r) * U);
+  s.absarc((x - a + r) * U, (y - b + r) * U, r * U, Math.PI, Math.PI * 1.5, false);
+  return s;
+};
+
+/** What the little display happens to be showing. */
+function face(w: number, h: number) {
+  const S = 12, c = document.createElement("canvas");
+  c.width = w * S;
+  c.height = h * S;
+  const g = c.getContext("2d")!, ink = "#d9e4da", X = (v: number) => v * S;
+  g.fillStyle = "#0b0e0d";
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = ink;
+  g.font = `700 ${X(21)}px Arial`;
+  g.fillText("21.4°", X(6), X(28));
+  g.font = `400 ${X(4.6)}px Arial`;
+  g.fillText("Workshop", X(6.6), X(9));
+  g.textAlign = "right";
+  g.fillText("14:32", X(w - 6), X(9));
+  g.textAlign = "left";
+  g.fillText("48 % humidity", X(6.6), X(36));
+  const v = [5, 6, 5.4, 7, 9, 12, 14, 13, 15.5, 17, 16, 14.4, 12, 11, 9.5, 8];
+  v.forEach((k, i) => {
+    g.globalAlpha = i === 9 ? 1 : 0.42;
+    g.fillRect(X(6.6 + i * 4.6), X(h - 6 - k), X(3.2), X(k));
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+SCENES.display = {
+  env: "lythwood_room", envTurn: 3.2, gain: 1.55, exposure: 1.0,
+  truth: { display: DISPLAY, note: "A small display lying face up on the table, next to the sheet." },
+  async build(s) {
+    const D = DISPLAY, W = 1500, H = 900;
+    const top = await surface("oak_veneer_01", 1100, W, H, { normal: 0.8, off: [0.32, 0.1], tint: "#b9a184" });
+    const slab = new THREE.Mesh(new THREE.PlaneGeometry(W * U, H * U), top);
+    s.add(slab, paper());
+    const sun = new THREE.DirectionalLight("#ffe9cf", 1.9);
+    sun.position.set(-8, 7, 12);
+    s.add(sun);
+    const body = new THREE.MeshPhysicalMaterial({ color: "#dfe0da", roughness: 0.52, clearcoat: 0.08 });
+    const g = new THREE.Group(), bevel = 0.35;
+    // the shell is a ring with the screen let into it, 0.7 mm down
+    const shell = rounded(D.w - 2 * bevel, D.h - 2 * bevel, D.r - bevel);
+    shell.holes.push(rounded(D.screen.w, D.screen.h, D.screen.r, D.screen.x, D.screen.y));
+    const ring = new THREE.Path();
+    ring.absarc(D.button.x * U, D.button.y * U, (D.button.d / 2 + 0.35) * U, 0, Math.PI * 2, true);
+    shell.holes.push(ring);
+    const ext = (sh: THREE.Shape, depth: number, m: THREE.Material, z: number, bev = 0) => {
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: (depth - 2 * bev) * U, curveSegments: 40, bevelEnabled: bev > 0, bevelThickness: bev * U, bevelSize: bev * U, bevelSegments: 4 });
+      const b = new THREE.Mesh(geo, m);
+      b.position.z = (z + bev) * U;
+      return b;
+    };
+    g.add(ext(rounded(D.w - 1, D.h - 1, D.r - 0.5), D.t - 1, body, 0));
+    // bevelled only on the outside: the openings keep their drawn size
+    const skin = ext(shell, D.t, body, 0);
+    g.add(skin);
+    const edge = rounded(D.w, D.h, D.r);
+    edge.holes.push(rounded(D.w - 2, D.h - 2, D.r - 1));
+    g.add(ext(edge, D.t - bevel, body, 0));
+    const glass = new THREE.MeshPhysicalMaterial({ map: face(D.screen.w, D.screen.h), roughness: 0.34, clearcoat: 0.25, clearcoatRoughness: 0.3, emissive: "#ffffff", emissiveMap: face(D.screen.w, D.screen.h), emissiveIntensity: 0.5 });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(D.screen.w * U, D.screen.h * U), glass);
+    scr.position.set(D.screen.x * U, D.screen.y * U, (D.t - 0.7) * U);
+    g.add(scr);
+    const red = new THREE.MeshPhysicalMaterial({ color: "#b3301b", roughness: 0.4, clearcoat: 0.3 });
+    g.add(cyl(D.button.d / 2, 2, red, [D.button.x, D.button.y, D.t - 0.6], "z"));
+    const wire = new THREE.CatmullRomCurve3([[30, D.h / 2 - 2, 7], [30, D.h / 2 + 24, 6], [24, D.h / 2 + 70, 3], [-8, D.h / 2 + 130, 2.4], [-20, D.h / 2 + 260, 2.4], [60, D.h / 2 + 420, 2.4]].map(([x, y, z]) => new THREE.Vector3(x * U, y * U, z * U)));
+    const rubber = std("#1b1e1d", 0.6);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(wire, 200, 1.9 * U, 20), rubber), box(12, 20, 7, 1.6, rubber, [30, D.h / 2 + 9, 7]));
+    g.position.set(D.at[0] * U, D.at[1] * U, 0);
+    g.rotation.z = (D.turnDeg * Math.PI) / 180;
+    s.add(g);
+    const pencil = new THREE.Group();
+    pencil.add(cyl(3.6, 150, std("#2c6b57", 0.4), [0, 0, 0]), cyl(3.6, 18, std("#d9b98a", 0.8), [0, 84, 0], "y", 0.8), cyl(1, 5, std("#222", 0.6), [0, 91.5, 0], "y", 0.2));
+    pencil.position.set(214 * U, -122 * U, 3.7 * U);
+    pencil.rotation.z = 1.25;
+    s.add(pencil);
+  },
+  shots: [around([72, -12, 4], -27, -27, 505, 0.7), around([70, -16, 4], 4, -36, 500, -0.5), around([74, -10, 4], 28, -20, 505, 0.9), around([70, -6, 4], 9, -5, 500, -0.6)],
+};
+
 function threeCamera(q: Pose): THREE.PerspectiveCamera {
   const cam = new THREE.PerspectiveCamera((2 * Math.atan(PIN.h / 2 / PIN.f) * 180) / Math.PI, PIN.w / PIN.h, 0.05, 200);
   const e = mulMtV(q.R, q.t), R = q.R;
@@ -277,7 +378,7 @@ window.renderShot = async (name, shot, samples) => {
     env.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = scene.background = env;
     scene.environmentIntensity = scene.backgroundIntensity = def.gain;
-    scene.environmentRotation.set(name === "desk" ? Math.PI / 2 : 0, def.envTurn, 0);
+    scene.environmentRotation.set(name === "desk" || name === "display" ? Math.PI / 2 : 0, def.envTurn, 0);
     scene.backgroundRotation.copy(scene.environmentRotation);
     await def.build(scene);
     scene.updateMatrixWorld(true);

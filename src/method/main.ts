@@ -81,6 +81,11 @@ const caption = (f: HTMLElement, t: string) => f.append(html(`<figcaption>${t}</
   f.append(table(["Setup", "Inside", "Pole", "Hole", "Hole spacing", "Thickness", "Refused"], C.map((c) => [c.name, pct(c.covered), pct(c.kinds.pole), pct(c.kinds.hole), pct(c.kinds.spacing), pct(c.kinds.thickness), c.refused])));
 }
 {
+  const G = data.gadgets, rows = [["Width and height", "size"], ["Thickness", "thickness"], ["Corner radius", "radius"], ["Size of a detail", "detail"], ["Place of a detail", "place"]] as const;
+  fig("gadgets").append(html(`<div class="scroll"><table class="grid-table"><thead><tr><th scope="col">Size</th>${G.map((g) => `<th scope="col">${g.name}</th>`).join("")}</tr></thead><tbody>${rows.map(([name, k]) => `<tr><th scope="row">${name}</th>${G.map((g) => `<td>${pct(g.kinds[k].covered)}<br><small>±${g.kinds[k].pm.toFixed(2)}</small></td>`).join("")}</tr>`).join("")}<tr><th scope="row">All of them</th>${G.map((g) => `<td><b>${pct(g.covered)}</b></td>`).join("")}</tr></tbody></table></div>`));
+  caption(fig("gadgets"), `How many were inside, and the typical interval in mm. Simulated things of 60 to 170 mm with a screen and a button, ${G[0].n.toLocaleString("en")} sizes per setup. Each had a hidden gap of its own, 0.1 to 0.7 mm, or up to 1.4 mm with rounded edges.`);
+}
+{
   const f = fig("photos"), P = data.photos;
   draw(f, (w) => {
     const h = 300, L = 44, R = w - 12, T = 24, B = h - 46, max = 1.25;
@@ -108,10 +113,11 @@ const caption = (f: HTMLElement, t: string) => f.append(html(`<figcaption>${t}</
 {
   const f = fig("samples"), S = data.samples;
   draw(f, (w) => {
-    const row = 56, top = 30, h = top + S.length * row + 30, max = 0.5, m = w / 2;
+    const row = 56, top = 30, h = top + S.length * row + 30, m = w / 2;
+    const max = Math.ceil(2 * Math.max(...S.map((c) => Math.abs(c.value - c.truth) + c.pm))) / 2, ticks = Array.from({ length: Math.floor(max) }, (_, i) => i + 1).flatMap((v) => [-v, v]);
     const X = (v: number) => m + (v / max) * (m - 24);
     const s = el("svg", { viewBox: `0 0 ${w} ${h}`, height: h, role: "img", "aria-label": "Error of each measured sample size with its interval. Every interval includes zero." });
-    for (const v of [-0.5, -0.25, 0.25, 0.5]) s.append(el("path", { class: "grid", d: `M${X(v)} ${top}V${h - 24}` }), el("text", { class: "axis", x: X(v), y: h - 6, "text-anchor": "middle" }, `${v > 0 ? "+" : "−"}${Math.abs(v)}`));
+    for (const v of ticks) s.append(el("path", { class: "grid", d: `M${X(v)} ${top}V${h - 24}` }), el("text", { class: "axis", x: X(v), y: h - 6, "text-anchor": "middle" }, `${v > 0 ? "+" : "−"}${Math.abs(v)}`));
     s.append(el("path", { class: "ref", d: `M${X(0)} ${top - 8}V${h - 24}` }), el("text", { class: "axis strong", x: X(0), y: 14, "text-anchor": "middle" }, "real size"), el("text", { class: "axis", x: X(0), y: h - 6, "text-anchor": "middle" }, "mm"));
     S.forEach((c, i) => {
       const e = c.value - c.truth, y = top + i * row + 38;

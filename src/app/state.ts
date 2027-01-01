@@ -1,19 +1,23 @@
 import { batch, computed, signal } from "@preact/signals";
-import { mounting, options, type Mounting } from "../cad/site";
-import { DEFAULT_SPEC, type Spec } from "../cad/spec";
+import { kitOffers, kitSite } from "../cad/assemble";
+import { mounting, options } from "../cad/site";
+import { DEFAULT_SPEC, type Frame, type Spec } from "../cad/spec";
 import type { Advice } from "../core/advise";
 import type { Vec2 } from "../core/linalg";
 import type { MarkInput } from "../core/marking";
 import type { Feature, FeatureKind, Project, Reading } from "../core/model";
-import { dimensionOf, poseOf, sizeOf, type Measured, type Solution } from "../core/solve";
-import { centre } from "../core/camera";
+import { dimensionOf, geometryOf, intrinsicsOf, poseOf, sizeKeys, sizeOf, type Measured, type SizeKey, type Solution } from "../core/solve";
+import { centre, hitZ } from "../core/camera";
+import { localOf, type Face } from "../core/face";
 import type { Stroke } from "../core/strokes";
+import { rectify } from "./rectify";
 import { work } from "./rpc";
 import * as store from "./store";
 import type { Design } from "./worker";
 
 export interface SampleInfo { id: string; title: string; story: string }
 export const SAMPLES: SampleInfo[] = [
+  { id: "display", title: "Small display", story: "A gadget on a table, next to the sheet. Four taps gave the outline, one box each the screen and the button." },
   { id: "pole", title: "Handrail post", story: "Hang a helmet on a steel post without drilling." },
   { id: "wall", title: "Two old screw holes", story: "Reuse the holes, stay clear of the light switch." },
   { id: "desk", title: "Table edge", story: "A headphone hook that clamps on. No screws in the oak." },
@@ -22,7 +26,7 @@ export const SAMPLES: SampleInfo[] = [
 const blank = (): Project => ({ name: "My project", target: "sheet", photos: [], features: [], dims: [], wall: true });
 
 export const project = signal<Project>(blank());
-export const source = signal<string>("pole");
+export const source = signal<string>("display");
 export const solution = signal<Solution | null>(null);
 export const problem = signal<string | null>(null);
 export const spec = signal<Spec>(structuredClone(DEFAULT_SPEC));
@@ -36,16 +40,20 @@ export const blurry = signal<Set<string>>(new Set());
 /** photo id being looked at, or null for the 3D view */
 export const view = signal<string | null>(null);
 export const selected = signal<string | null>(null);
-export const tab = signal<"measure" | "design" | "make">("measure");
+/** which of its sizes is in focus */
+export const sizeKey = signal<SizeKey | null>(null);
+export const tab = signal<"measure" | "numbers" | "parts">("measure");
 /** how many times larger than life the uncertainty is drawn */
 export const magnify = signal<1 | 10>(1);
 export const toast = signal<{ text: string; kind: "info" | "bad"; n: number } | null>(null);
 export const advice = signal<Advice[]>([]);
 export const ghost = signal<Advice | null>(null);
-export const foreign = signal<{ name: string; pos: Float32Array; nor: Float32Array } | null>(null);
+export const foreign = signal<{ name: string; pos: Float32Array; nor: Float32Array; at: number[] | null } | null>(null);
+/** pieces pulled apart in the 3D view */
+export const apart = signal(false);
 
 export type Tool =
-  | { kind: FeatureKind; feature: string | null; first: [Vec2, Vec2] | null }
+  | { kind: FeatureKind; feature: string | null; first: [Vec2, Vec2] | null; /** four corners, or a box dragged on something already placed */ pts?: Vec2[] }
   | { kind: "rect"; pts: Vec2[] }
   | { kind: "distance"; a: string | null };
 export const tool = signal<Tool | null>(null);
@@ -55,23 +63,44 @@ let run = 0;
 let toastN = 0;
 export const say = (text: string, kind: "info" | "bad" = "info") => (toast.value = { text, kind, n: ++toastN });
 
-export const mount = computed<Mounting | null>(() => {
-  const s = solution.value;
+/** Where the part sits, and how far it can slide. */
+export const mount = computed<{ frame: Frame; span: [number, number] } | null>(() => {
+  const s = solution.value, sp = spec.value;
   if (!s) return null;
-  const m = mounting(project.value, s, spec.value);
+  const m = sp.kind === "mount" ? mounting(project.value, s, sp) : kitSite(project.value, s, sp);
   return "error" in m ? null : m;
 });
 export const choices = computed(() => (solution.value ? options(project.value, solution.value) : []));
+export const offers = computed(() => (solution.value ? kitOffers(project.value, solution.value) : []));
+/** Each measured thing seen from straight ahead, for the drawing and the 3D view. */
+export const fronts = computed(() => {
+  const s = solution.value, pr = project.value, out = new Map<string, HTMLCanvasElement>();
+  if (!s || shots.value.size < pr.photos.length) return out;
+  for (const f of pr.features) {
+    const g = f.kind === "face" && !f.on ? geometryOf(s, f) : null, c = g?.kind === "face" ? rectify(pr, s, shots.value, g) : null;
+    if (c) out.set(f.id, c);
+  }
+  return out;
+});
 export const isSample = computed(() => source.value !== "mine");
 
 export const newId = (k: string) => `${k}-${Math.random().toString(36).slice(2, 7)}`;
 
+/** The size to lead with: the one asked for if this feature has it, else its first. */
+export const keyFor = (f: Feature, want: SizeKey | null = sizeKey.value): SizeKey | null => {
+  const k = sizeKeys(f);
+  return want && k.includes(want) ? want : k[0] ?? null;
+};
+
 /** Size of a feature or distance, whichever the id belongs to. */
-export function sizeFor(id: string): Measured | null {
+export function sizeFor(id: string, key?: SizeKey): Measured | null {
   const s = solution.value, pr = project.value;
   if (!s) return null;
   const f = pr.features.find((q) => q.id === id);
-  if (f) return sizeOf(s, f);
+  if (f) {
+    const k = key ?? keyFor(f);
+    return k ? sizeOf(s, f, k, pr) : null;
+  }
   const d = pr.dims.find((q) => q.id === id);
   return d ? dimensionOf(s, pr, d) : null;
 }
@@ -115,8 +144,20 @@ function accept(r: Solution | { error: string }) {
 /** until someone picks a grip, the best one for what has been measured is used */
 let autoGrip = true;
 
-/** If the chosen grip lost what it was holding, fall back to the best one that still works. */
+/** If the chosen part lost what it was made for, fall back to the best one that still works. */
 function settleSpec() {
+  const c = choices.value, s = spec.value, o = offers.value;
+  if (!autoGrip && s.kind !== "mount" && o.some((q) => q.kits.includes(s.kind as never) && q.on.join() === s.on.join())) return;
+  const thing = o.find((q) => q.needs === "thing") ?? o.find((q) => q.needs === "opening");
+  if (thing && (autoGrip || s.kind !== "mount" || !c.length)) {
+    const kind = thing.kits[0];
+    if (s.kind !== kind || s.on.join() !== thing.on.join()) spec.value = { ...s, kind, on: thing.on, p: {} };
+    return;
+  }
+  if (s.kind !== "mount") spec.value = { ...s, kind: "mount", on: [], p: {} };
+  settleMount();
+}
+function settleMount() {
   const c = choices.value, s = spec.value;
   if (!c.length || (!autoGrip && c.some((o) => o.grip === s.grip && o.on.join() === s.on.join()))) return;
   const b = (!autoGrip && c.find((o) => o.grip === s.grip)) || c[0];
@@ -127,8 +168,8 @@ function settleSpec() {
 let designing = false, again = false;
 export async function redesign() {
   if (!solution.value) return;
-  if (![...solution.value.slots.keys()].length && tab.value === "measure") {
-    // nothing measured yet: a part hanging in the picture would only confuse
+  // measuring comes first: no part is built, or drawn, before someone asks for one
+  if (tab.value !== "parts") {
     design.value = null;
     return;
   }
@@ -157,7 +198,7 @@ export async function redesign() {
 }
 
 export function setSpec(p: Partial<Spec>) {
-  if (p.grip) autoGrip = false;
+  if (p.grip || p.kind) autoGrip = false;
   spec.value = { ...spec.value, ...p };
   keep();
   void redesign();
@@ -170,13 +211,17 @@ export async function refreshAdvice() {
   advice.value = [];
   if (!s || !id) return;
   const f = pr.features.find((q) => q.id === id), d = pr.dims.find((q) => q.id === id);
-  if (d ? !dimensionOf(s, pr, d) : !f || !sizeOf(s, f)) return;
-  const r = await work.advise(pr, s, d ? d.a : id, d ? d.b : null);
+  const key = f ? keyFor(f) : null;
+  if (d ? !dimensionOf(s, pr, d) : !f || !key || !sizeOf(s, f, key, pr)) return;
+  const r = await work.advise(pr, s, d ? d.a : id, d ? d.b : null, key ?? "d");
   if (me === adviceFor) advice.value = r;
 }
-export function select(id: string | null) {
-  if (selected.value === id) return;
-  selected.value = id;
+export function select(id: string | null, key: SizeKey | null = null) {
+  if (selected.value === id && sizeKey.value === key) return;
+  batch(() => {
+    selected.value = id;
+    sizeKey.value = key;
+  });
   void refreshAdvice();
 }
 
@@ -215,6 +260,7 @@ function reset(src: string) {
     blurry.value = new Set();
     view.value = null;
     selected.value = null;
+    sizeKey.value = null;
     tool.value = null;
     advice.value = [];
     ghost.value = null;
@@ -333,10 +379,13 @@ export function removePhoto(id: string) {
 
 // ---- marking ---------------------------------------------------------------
 
-const NAMES: Record<FeatureKind, string> = { pole: "Pole", edge: "Edge", hole: "Hole", point: "Point", block: "Obstacle" };
+const NAMES: Record<FeatureKind, string> = { pole: "Pole", edge: "Edge", hole: "Hole", point: "Point", block: "Obstacle", face: "Thing" };
 
-export function startTool(kind: FeatureKind | "distance" | "rect", feature: string | null = null) {
+export type ToolKind = FeatureKind | "distance" | "rect" | "detail";
+export function startTool(kind: ToolKind, feature: string | null = null) {
   if (kind === "distance") tool.value = { kind, a: null };
+  else if (kind === "detail") tool.value = { kind: "face", feature, first: null };
+  else if (kind === "face") tool.value = { kind, feature, first: null, pts: [] };
   else if (kind === "rect") tool.value = { kind, pts: [] };
   else tool.value = { kind, feature, first: null };
   if (kind !== "distance" && !view.value) view.value = solution.value?.cams[0]?.id ?? project.value.photos[0]?.id ?? null;
@@ -358,6 +407,29 @@ export function nextPhotoFor(f: Feature): string | null {
   return best?.id ?? null;
 }
 
+/** The measured front that a mark falls on, if any. */
+function hostAt(photo: string, p: Vec2): { f: Feature; g: Face } | null {
+  const s = solution.value, q = s && poseOf(s, photo);
+  if (!s || !q) return null;
+  for (const f of project.value.features) {
+    if (f.kind !== "face" || f.on || f.flush) continue;
+    const g = geometryOf(s, f) as Face | null, h = g && hitZ(intrinsicsOf(s.params), q, p, g.p[2]);
+    if (!g || !h) continue;
+    const v = localOf(g, h);
+    if (Math.abs(v[0]) < g.w / 2 + 1 && Math.abs(v[1]) < g.h / 2 + 1) return { f, g };
+  }
+  return null;
+}
+
+/** One corner of a thing. The fourth one measures it. */
+export function tapThing(photo: string, p: Vec2, reach: number) {
+  const t = tool.value;
+  if (t?.kind !== "face" || !t.pts) return;
+  const pts = [...t.pts, p];
+  tool.value = { ...t, pts };
+  if (pts.length === 4) void commitStroke(photo, { a: pts[0], b: pts[1], c: pts[2], d: pts[3] }, reach);
+}
+
 export async function commitStroke(photo: string, m: MarkInput, reach: number) {
   const t = tool.value;
   if (!t || t.kind === "rect" || t.kind === "distance") return;
@@ -367,24 +439,29 @@ export async function commitStroke(photo: string, m: MarkInput, reach: number) {
   }
   const input: MarkInput = t.kind === "pole" ? { a: t.first![0], b: t.first![1], c: m.a, d: m.b } : m;
   busy.value = "Finding the edge";
-  const r = await work.mark(t.kind, photo, solution.value, input, reach).finally(() => (busy.value = null));
+  const mid: Vec2 = t.kind === "face" && !t.pts && m.b ? [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2] : m.a;
+  const known = project.value.features.find((q) => q.id === t.feature);
+  const host = (t.kind === "face" && t.pts) || t.kind === "pole" || t.kind === "edge" || t.kind === "block" || (known && !known.on) ? null : hostAt(photo, mid);
+  const r = await work.mark(t.kind, photo, solution.value, input, reach, host?.g ?? null).finally(() => (busy.value = null));
   // someone quick may have picked another tool while the edge was looked up; leave that one alone
   const mine = tool.value === t;
   if (!r) {
-    if (mine) tool.value = { ...t, first: null };
-    say(t.kind === "hole" ? "No clear round edge there. Zoom in and drag from the middle to the rim." : "That mark could not be used. Try again a little slower.", "bad");
+    if (mine) tool.value = { ...t, first: null, ...(t.pts ? { pts: [] } : {}) };
+    say(t.kind === "face" ? "No clear outline there. Zoom in and try the corners again." : t.kind === "hole" ? "No clear round edge there. Zoom in and drag from the middle to the rim." : "That mark could not be used. Try again a little slower.", "bad");
     return;
   }
   const pr = project.value;
   let f = pr.features.find((q) => q.id === t.feature);
   if (!f) {
-    const n = pr.features.filter((q) => q.kind === t.kind).length;
+    const base = t.kind !== "face" || t.pts ? NAMES[t.kind] : host ? "Detail" : "Opening";
+    const n = pr.features.filter((q) => q.name.startsWith(base)).length;
     const used = new Set(pr.features.map((q) => q.hue));
-    f = { id: newId(t.kind), kind: t.kind, name: n ? `${NAMES[t.kind]} ${n + 1}` : NAMES[t.kind], hue: [0, 1, 2, 3, 4, 5].find((h) => !used.has(h)) ?? pr.features.length % 6, obs: {}, ...(t.kind === "block" ? { depth: 20 } : {}) };
+    f = { id: newId(t.kind), kind: t.kind, name: n ? `${base} ${n + 1}` : base, hue: [0, 1, 2, 3, 4, 5].find((h) => !used.has(h)) ?? pr.features.length % 6, obs: {}, ...(t.kind === "block" ? { depth: 20 } : {}), ...(host ? { on: host.f.id } : t.kind === "face" && !t.pts ? { flush: true } : {}) };
   }
   const ft: Feature = { ...f, obs: { ...f.obs, [photo]: r.obs } };
   const has = pr.features.some((q) => q.id === ft.id);
   selected.value = ft.id;
+  sizeKey.value = null;
   if (mine) tool.value = null;
   let next: Project = { ...pr, features: has ? pr.features.map((q) => (q.id === ft.id ? ft : q)) : [...pr.features, ft] };
   next = autoDims(next, ft);
@@ -395,8 +472,8 @@ export async function commitStroke(photo: string, m: MarkInput, reach: number) {
     const go = nextPhotoFor(now);
     if (go) {
       view.value = go;
-      tool.value = { kind: ft.kind, feature: ft.id, first: null };
-      say(ft.kind === "point" ? "Now mark the same spot here." : "Now trace the same thing here.");
+      tool.value = { kind: ft.kind, feature: ft.id, first: null, ...(t.pts ? { pts: [] } : {}) };
+      say(ft.kind === "face" ? "Tap the same four corners here. Two views give the thickness." : ft.kind === "point" ? "Now mark the same spot here." : "Now trace the same thing here.");
     } else say(why, "bad");
   } else if (now) {
     const auto = Object.values(now.obs).filter((o) => o.auto).length;
@@ -407,8 +484,8 @@ export async function commitStroke(photo: string, m: MarkInput, reach: number) {
 
 /** Two edges or two holes nearly always mean someone wants the distance between them. */
 function autoDims(pr: Project, f: Feature): Project {
-  if (f.kind !== "edge" && f.kind !== "hole") return pr;
-  const o = [...pr.features].reverse().find((q) => q.kind === f.kind && q.id !== f.id);
+  if ((f.kind !== "edge" && f.kind !== "hole") || f.on) return pr;
+  const o = [...pr.features].reverse().find((q) => q.kind === f.kind && q.id !== f.id && !q.on);
   if (!o || pr.dims.some((d) => [d.a, d.b].includes(f.id))) return pr;
   const name = f.kind === "hole" ? "Hole spacing" : "Thickness";
   return { ...pr, dims: [...pr.dims, { id: newId("dim"), a: o.id, b: f.id, name }] };
@@ -461,8 +538,10 @@ export function edit(id: string, p: Partial<Feature> & { reading?: Reading }) {
 
 export function remove(id: string) {
   const pr = project.value;
-  if (selected.value === id) selected.value = null;
+  // what sits on a thing is measured from it, and goes with it
+  const gone = new Set([id, ...pr.features.filter((f) => f.on === id).map((f) => f.id)]);
+  if (selected.value && gone.has(selected.value)) select(null);
   void refresh({
-    ...pr, features: pr.features.filter((f) => f.id !== id), dims: pr.dims.filter((d) => d.id !== id && d.a !== id && d.b !== id),
+    ...pr, features: pr.features.filter((f) => !gone.has(f.id)), dims: pr.dims.filter((d) => !gone.has(d.id) && !gone.has(d.a) && !gone.has(d.b)),
   });
 }
