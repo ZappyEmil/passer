@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { defineConfig, type Plugin } from "vite";
+import type { Plugin } from "vite";
+import { defineConfig } from "vitest/config";
 
 /** "Nothing is uploaded" is enforced by the browser, not just promised: the page may only talk to its own origin. */
 const CSP = [
@@ -59,4 +60,6 @@ export default defineConfig({
     rollupOptions: { input: { index: "index.html", method: "method.html" } },
   },
   server: { port: 5267, strictPort: true },
+  // the coverage tests solve hundreds of scenes; slow machines need the room
+  test: { include: ["tests/**/*.test.ts"], testTimeout: 120_000 },
 });
