@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const dir = mkdtempSync(join(tmpdir(), "passer-")), brief = join(dir, "brief.json"), CLI = "dist-cli/passer.mjs";
 const run = (...a: string[]) => execFileSync(process.execPath, [CLI, ...a], { encoding: "utf8" });
 beforeAll(() => {
-  execFileSync(process.execPath, ["node_modules/esbuild/bin/esbuild", ...JSON.parse(readFileSync("package.json", "utf8")).scripts.cli.match(/(?:"[^"]*"|\S)+/g).slice(1).map((s: string) => s.replace(/"/g, ""))]);
+  execSync("npm run cli", { stdio: "pipe" });
   run("measure", "examples/pole.job.json", "-o", brief);
 }, 60000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
