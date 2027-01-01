@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ESNext", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ESNext", "DOM", "DOM.Iterable", "WebWorker"],
+    "strict": true, "resolveJsonModule": true, "skipLibCheck": true, "noEmit": true, "noUnusedLocals": true, "noUnusedParameters": true,
+    "jsx": "react-jsx", "jsxImportSource": "preact", "types": ["node", "vite/client"], 
+  },
+  "include": ["src", "tests", "tools", "vite.config.ts"]
+}

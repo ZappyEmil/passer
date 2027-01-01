@@ -1,0 +1,100 @@
+{
+ "title": "Table edge",
+ "story": "Headphone hook that clamps on, no screws in the oak.",
+ "features": [
+  {
+   "id": "top",
+   "kind": "edge",
+   "name": "Top edge",
+   "hue": 4
+  },
+  {
+   "id": "under",
+   "kind": "edge",
+   "name": "Lower edge",
+   "hue": 5
+  }
+ ],
+ "dims": [
+  {
+   "id": "thick",
+   "a": "top",
+   "b": "under",
+   "name": "Thickness"
+  }
+ ],
+ "wall": true,
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "strokes": [
+  {
+   "feature": "top",
+   "photo": "2.jpg",
+   "a": [
+    678,
+    786
+   ],
+   "b": [
+    1381,
+    802
+   ]
+  },
+  {
+   "feature": "under",
+   "photo": "2.jpg",
+   "a": [
+    681,
+    872
+   ],
+   "b": [
+    1371,
+    885
+   ]
+  },
+  {
+   "feature": "top",
+   "photo": "4.jpg",
+   "a": [
+    707,
+    977
+   ],
+   "b": [
+    1342,
+    1011
+   ]
+  },
+  {
+   "feature": "under",
+   "photo": "4.jpg",
+   "a": [
+    717,
+    1024
+   ],
+   "b": [
+    1330,
+    1052
+   ]
+  }
+ ],
+ "spec": {
+  "grip": "clip",
+  "carry": "hook",
+  "on": [
+   "top",
+   "under"
+  ],
+  "along": 30,
+  "reach": 6,
+  "load": 0.5,
+  "hook": {
+   "depth": 44,
+   "lip": 14,
+   "width": 26
+  }
+ },
+ "truth": {
+  "thick": 27.4
+ }
+}

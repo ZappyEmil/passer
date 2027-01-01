@@ -1,0 +1,74 @@
+{
+ "title": "Handrail post",
+ "story": "Hang a helmet on a steel post without drilling.",
+ "features": [
+  {
+   "id": "post",
+   "kind": "pole",
+   "name": "Post",
+   "hue": 0
+  }
+ ],
+ "dims": [],
+ "wall": true,
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "strokes": [
+  {
+   "feature": "post",
+   "photo": "1.jpg",
+   "a": [
+    1226,
+    1039
+   ],
+   "b": [
+    1236,
+    400
+   ],
+   "c": [
+    1326,
+    1038
+   ],
+   "d": [
+    1334,
+    398
+   ]
+  },
+  {
+   "feature": "post",
+   "photo": "3.jpg",
+   "a": [
+    1169,
+    1114
+   ],
+   "b": [
+    1182,
+    387
+   ],
+   "c": [
+    1282,
+    1121
+   ],
+   "d": [
+    1298,
+    382
+   ]
+  }
+ ],
+ "spec": {
+  "grip": "clamp",
+  "carry": "hook",
+  "on": [
+   "post"
+  ],
+  "along": -38,
+  "turn": 0,
+  "reach": 6,
+  "load": 1.5
+ },
+ "truth": {
+  "post": 42.4
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "name": "Handrail post",
+ "photos": [
+  "../public/samples/pole/1.jpg",
+  "../public/samples/pole/2.jpg",
+  "../public/samples/pole/3.jpg",
+  "../public/samples/pole/4.jpg"
+ ],
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "features": [
+  {
+   "id": "post",
+   "kind": "pole",
+   "name": "Post"
+  }
+ ],
+ "distances": [],
+ "strokes": [
+  {
+   "feature": "post",
+   "photo": "../public/samples/pole/1.jpg",
+   "a": [1226, 1039],
+   "b": [1236, 400],
+   "c": [1326, 1038],
+   "d": [1334, 398]
+  },
+  {
+   "feature": "post",
+   "photo": "../public/samples/pole/3.jpg",
+   "a": [1169, 1114],
+   "b": [1182, 387],
+   "c": [1282, 1121],
+   "d": [1298, 382]
+  }
+ ]
+}

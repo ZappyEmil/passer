@@ -1,0 +1,47 @@
+{
+  "name": "passer",
+  "version": "0.1.0",
+  "description": "Measure real things from phone photos, with honest uncertainty, and turn them into 3D-printable parts that fit.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "passer": "dist-cli/passer.mjs"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 5268 --strictPort",
+    "cli": "esbuild src/cli/passer.ts --bundle --platform=node --format=esm --external:manifold-3d --outfile=dist-cli/passer.mjs --banner:js=\"import{createRequire as __r}from'node:module';const require=__r(import.meta.url);\" --log-level=warning",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "e2e": "node tests/e2e/run.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run cli && npm run e2e",
+    "bench": "esbuild tools/bench.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-cli/bench.mjs --log-level=warning && node dist-cli/bench.mjs",
+    "fixtures": "node tools/fixtures/render.mjs",
+    "promo": "node tools/promo.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^6.0.2",
+    "@preact/signals": "^2.12.0",
+    "fflate": "^0.8.4",
+    "manifold-3d": "^4.0.0",
+    "preact": "^11.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "jpeg-js": "^0.4.4",
+    "playwright-core": "^1.66.1",
+    "three-gpu-pathtracer": "^0.0.31",
+    "three-mesh-bvh": "^0.10.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

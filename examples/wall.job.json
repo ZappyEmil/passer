@@ -1,0 +1,59 @@
+{
+ "name": "Two old screw holes",
+ "photos": [
+  "../public/samples/wall/1.jpg",
+  "../public/samples/wall/2.jpg",
+  "../public/samples/wall/3.jpg",
+  "../public/samples/wall/4.jpg"
+ ],
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "features": [
+  {
+   "id": "upper",
+   "kind": "hole",
+   "name": "Upper hole"
+  },
+  {
+   "id": "lower",
+   "kind": "hole",
+   "name": "Lower hole"
+  },
+  {
+   "id": "switch",
+   "kind": "block",
+   "name": "Light switch",
+   "depth": 12
+  }
+ ],
+ "distances": [
+  {
+   "id": "pitch",
+   "a": "upper",
+   "b": "lower",
+   "name": "Hole spacing"
+  }
+ ],
+ "strokes": [
+  {
+   "feature": "upper",
+   "photo": "../public/samples/wall/2.jpg",
+   "a": [1470, 621],
+   "b": [1481, 624]
+  },
+  {
+   "feature": "lower",
+   "photo": "../public/samples/wall/2.jpg",
+   "a": [1480, 867],
+   "b": [1492, 868]
+  },
+  {
+   "feature": "switch",
+   "photo": "../public/samples/wall/2.jpg",
+   "a": [449, 481],
+   "b": [651, 674]
+  }
+ ]
+}

@@ -1,0 +1,96 @@
+{
+ "title": "Two old screw holes",
+ "story": "Reuse the holes, stay clear of the light switch.",
+ "features": [
+  {
+   "id": "upper",
+   "kind": "hole",
+   "name": "Upper hole",
+   "hue": 1
+  },
+  {
+   "id": "lower",
+   "kind": "hole",
+   "name": "Lower hole",
+   "hue": 2
+  },
+  {
+   "id": "switch",
+   "kind": "block",
+   "name": "Light switch",
+   "hue": 3,
+   "depth": 12
+  }
+ ],
+ "dims": [
+  {
+   "id": "pitch",
+   "a": "upper",
+   "b": "lower",
+   "name": "Hole spacing"
+  }
+ ],
+ "wall": true,
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "strokes": [
+  {
+   "feature": "upper",
+   "photo": "2.jpg",
+   "a": [
+    1470,
+    621
+   ],
+   "b": [
+    1481,
+    624
+   ]
+  },
+  {
+   "feature": "lower",
+   "photo": "2.jpg",
+   "a": [
+    1480,
+    867
+   ],
+   "b": [
+    1492,
+    868
+   ]
+  },
+  {
+   "feature": "switch",
+   "photo": "2.jpg",
+   "a": [
+    449,
+    481
+   ],
+   "b": [
+    651,
+    674
+   ]
+  }
+ ],
+ "spec": {
+  "grip": "plate",
+  "carry": "tray",
+  "on": [
+   "upper",
+   "lower"
+  ],
+  "reach": 0,
+  "load": 1,
+  "tray": {
+   "w": 78,
+   "d": 22,
+   "h": 60
+  }
+ },
+ "truth": {
+  "upper": 8.2,
+  "lower": 8.2,
+  "pitch": 92.442
+ }
+}

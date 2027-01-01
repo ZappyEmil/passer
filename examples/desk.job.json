@@ -1,0 +1,59 @@
+{
+ "name": "Table edge",
+ "photos": [
+  "../public/samples/desk/1.jpg",
+  "../public/samples/desk/2.jpg",
+  "../public/samples/desk/3.jpg",
+  "../public/samples/desk/4.jpg"
+ ],
+ "check": {
+  "x": 100,
+  "y": 150
+ },
+ "features": [
+  {
+   "id": "top",
+   "kind": "edge",
+   "name": "Top edge"
+  },
+  {
+   "id": "under",
+   "kind": "edge",
+   "name": "Lower edge"
+  }
+ ],
+ "distances": [
+  {
+   "id": "thick",
+   "a": "top",
+   "b": "under",
+   "name": "Thickness"
+  }
+ ],
+ "strokes": [
+  {
+   "feature": "top",
+   "photo": "../public/samples/desk/2.jpg",
+   "a": [678, 786],
+   "b": [1381, 802]
+  },
+  {
+   "feature": "under",
+   "photo": "../public/samples/desk/2.jpg",
+   "a": [681, 872],
+   "b": [1371, 885]
+  },
+  {
+   "feature": "top",
+   "photo": "../public/samples/desk/4.jpg",
+   "a": [707, 977],
+   "b": [1342, 1011]
+  },
+  {
+   "feature": "under",
+   "photo": "../public/samples/desk/4.jpg",
+   "a": [717, 1024],
+   "b": [1330, 1052]
+  }
+ ]
+}

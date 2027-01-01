@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>How Passer measures, and how far to trust it</title>
+  <meta name="description" content="How a few phone photos become dimensions with error bars, how well those error bars hold up, and where the method stops working.">
+  <meta name="theme-color" content="#0f3d37">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <script type="module" src="/src/method/main.ts"></script>
+</head>
+<body class="doc">
+  <header class="top">
+    <a class="brand" href="./"><img src="./icon.svg" width="32" height="32" alt="">Passer</a>
+    <div class="links"><a href="./">Back to the workbench</a></div>
+  </header>
+  <main>
+    <div class="lead">
+      <h1>A photo can measure things. It just has to admit how badly.</h1>
+      <p>Passer turns three or four phone photos into dimensions you can print against. Every number comes with an interval, and the interval is worked out from the photos, not guessed. This page shows how, how well it holds, and where it stops working.</p>
+    </div>
+
+    <figure class="wide"><img src="./img/space.jpg" width="1440" height="810" alt="The measured post and sheet in 3D, with the four photos hanging where they were taken from."><figcaption>Every photo is put back where it was taken. The sheet gives the scale, and two or more viewpoints give the depth.</figcaption></figure>
+
+    <section>
+      <h2>From photos to sizes</h2>
+      <p>The printed sheet carries 20 square codes. Passer finds their corners to a fraction of a pixel and uses them to work out where the phone was, which lens it had, and how the lens bends the picture.</p>
+      <p>Then you draw along the thing you want to measure. Your finger only has to be close. The line snaps to the real edge, and the same edge is looked up in the photos you did not touch.</p>
+      <p>All of it goes into one calculation: every camera, the lens, the print scale and every edge, solved together. A pole is not “so many pixels wide”. It is the one cylinder that explains its outline in every photo at once.</p>
+    </section>
+
+    <section>
+      <h2>Where the doubt comes from</h2>
+      <p>The same calculation says how much each number could move before the photos would object. That gives an interval that should hold the real size in 19 of 20 cases. Passer splits the doubt in three:</p>
+      <dl class="terms">
+        <div><dt>Print scale</dt><dd>Printers shrink pages. Until you check the sheet with a ruler, every size carries about ±2.4 %.</dd></div>
+        <div><dt>Camera position</dt><dd>Small errors in where the phone was. Photos from further apart help.</dd></div>
+        <div><dt>Finding the edges</dt><dd>Chamfers, shadows and sharpening move an edge. We never claim better than about a third of a pixel, and a round outline gets an extra allowance that more photos cannot remove.</dd></div>
+      </dl>
+      <p>When the photos contradict each other, the interval is stretched until they agree. When something cannot be measured from the photos you have, you get a sentence about what is missing instead of a number.</p>
+    </section>
+
+    <section>
+      <h2>Does “19 of 20” hold?</h2>
+      <p>We simulated hundreds of phones, sheets and scenes with known sizes, measured them, and counted how often the real size was inside the interval. It should be at least 95 %. It lands a little above, because the allowance for round outlines is not part of the simulation.</p>
+      <figure data-chart="coverage"></figure>
+    </section>
+
+    <section>
+      <h2>A ruler beats another photo</h2>
+      <p>Past three photos, more photos hardly matter. Ten seconds with a ruler on the printed sheet cuts the interval to about a third. That is why the workbench ranks what to do next by how much it would really help.</p>
+      <figure data-chart="photos"></figure>
+    </section>
+
+    <section>
+      <h2>Against known sizes</h2>
+      <p>The three sample scenes are rendered from 3D models with exact sizes, then given lens distortion, noise and JPEG compression. They go through the same code as your photos.</p>
+      <figure data-chart="samples"></figure>
+      <p id="real"></p>
+    </section>
+
+    <section>
+      <h2>What has not been tested</h2>
+      <p>Nobody has yet printed the sheet, photographed a real post with a phone, printed the clamp and put it on. The simulation and the renderings show that the arithmetic holds. They cannot show what your printer, your phone and your wall do. Until there are results from real parts, print the taper gauge first when it matters.</p>
+    </section>
+
+    <section>
+      <h2>Where it stops working</h2>
+      <ul class="limits">
+        <li><b>The sheet must lie flat.</b> A curled corner bends every measurement. Tape all four.</li>
+        <li><b>Stay close.</b> Sizes are best within a sheet’s width of the paper. Two metres away, expect several times the doubt.</li>
+        <li><b>It measures straight edges, round poles, round holes, points and boxes.</b> Free-form shapes need a scanner.</li>
+        <li><b>It does not see what is in the wall.</b> No pipes, no cables, no studs. Check before you drill.</li>
+        <li><b>The strength figure is a hand calculation</b> for a still load on a solid print. Do not hang anything over a person on the strength of it.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>For AI agents and your own CAD</h2>
+      <p>The site brief holds every measured feature in one coordinate frame, each with its interval, plus what is solid and where a part could attach. It comes as Markdown, JSON and OpenSCAD.</p>
+      <p>An agent can also run the same engine from the command line or over MCP. It can look at the photos, give rough strokes in pixels, get sizes back, make a part, and check any STL against the measurements. The check tries the smallest, the likely and the largest size the photos allow, and reports <em>clear</em>, <em>touches in the worst case</em> or <em>collides</em>.</p>
+<pre><code>passer measure job.json -o brief.json     # photos in, sizes with intervals out
+passer make brief.json --grip clamp --carry hook -o clamp.3mf
+passer check part.stl brief.json          # will it hit anything?
+passer mcp                                # the same, as MCP tools</code></pre>
+    </section>
+
+    <section>
+      <h2>What came before</h2>
+      <p>None of the parts are new. Photogrammetry has carried error estimates for a century, and square markers are everywhere in robotics. What we could not find was a free tool that takes the error all the way into the shape of the printed part.</p>
+      <ul class="links-list">
+        <li><a href="https://arxiv.org/pdf/1606.00151">Mapping and localization from planar markers</a>, the basis for using many markers at once</li>
+        <li><a href="https://arxiv.org/pdf/2509.17345v1">How marker accuracy drops with distance</a></li>
+        <li><a href="https://arxiv.org/pdf/1609.07597">Measuring with one phone photo</a>, accurate to about 5 mm</li>
+        <li><a href="https://www.mdpi.com/2673-4591/24/1/11">Hole accuracy in printed PETG</a>, one source for the printer allowance</li>
+      </ul>
+    </section>
+    <p class="end"><a class="btn main" href="./">Open the workbench</a> <a href="./licences.txt">Licences</a></p>
+  </main>
+</body>
+</html>
