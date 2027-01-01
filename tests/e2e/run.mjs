@@ -1,16 +1,16 @@
 /**
  * Drives the built site in Chrome, on a desktop and a phone screen.
- * Needs `npm run build` first. CHROME_CHANNEL picks another installed browser.
+ * Needs `npm run build` first, or SITE=https://… to test a published copy. CHROME_CHANNEL picks another installed browser.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright-core";
 
-const PORT = 5268, BASE = `http://localhost:${PORT}/`, SHOTS = process.env.SHOTS;
+const PORT = 5268, BASE = process.env.SITE ?? `http://localhost:${PORT}/`, SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const srv = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview", "--port", String(PORT), "--strictPort"], { stdio: "pipe" });
-await new Promise((ok, no) => {
+const srv = process.env.SITE ? null : spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview", "--port", String(PORT), "--strictPort"], { stdio: "pipe" });
+if (srv) await new Promise((ok, no) => {
   srv.stdout.on("data", (d) => String(d).includes("localhost") && ok());
   srv.on("exit", () => no(new Error("preview server did not start")));
 });
@@ -326,6 +326,6 @@ await test("works offline after the first visit", async () => {
 });
 
 await browser.close();
-srv.kill();
+srv?.kill();
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

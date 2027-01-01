@@ -51,9 +51,19 @@ const licences = (): Plugin => ({
   },
 });
 
+/** Link previews need full addresses, which are only known where the site is published. */
+const preview = (): Plugin => ({
+  name: "passer-preview",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler: (html) => (process.env.SITE_URL ? html.replace(/(property="og:image" content=")\.\//, `$1${process.env.SITE_URL.replace(/\/*$/, "/")}`) : html),
+  },
+});
+
 export default defineConfig({
   base: "./",
-  plugins: [shell(), licences()],
+  plugins: [shell(), licences(), preview()],
   worker: { format: "es" },
   build: {
     target: "es2023", chunkSizeWarningLimit: 900,
